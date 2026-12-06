@@ -191,7 +191,7 @@
     var t = S.manageTab;
     if (t === 'groups') return api('groups', { includeInactive: true }).then(function (g) { S.allGroups = g; render(); });
     if (t === 'gatherings') return api('specials', {}).then(function (s) { S.specials = s; render(); });
-    if (t === 'users') return api('users', {}).then(function (u) { S.users = u; render(); });
+    if (t === 'users') return api('users', {}).then(function (u) { S.users = u.users; S.editorsExist = u.editorsExist; render(); });
     if (t === 'settings') return api('home', { groupId: 'ALL' }, false).then(function (h) { S.home = h; render(); });
   }
 
@@ -353,7 +353,7 @@
     var t = '<section class="card pad span3"><div class="sec-h"><h2>To do</h2><button class="link" data-a="nav" data-v="todo">Open all</button></div>';
     if (h.taskProgress) t += '<button class="taskline" data-a="nav" data-v="tasks">' + icon('list', 18) + '<span><b>Group tasks:</b> ' + h.taskProgress.open + ' open · ' + h.taskProgress.groupsPending + ' group(s) still pending</span></button>';
     t += items.length ? '<div class="list">' + items.slice(0, 8).map(function (i) {
-      return '<button class="item todo-i" data-a="nav" data-v="todo">' + urgTag(i.urgency) + '<div class="grow"><b>' + esc(i.title) + '</b><span class="sub">' + esc(i.kind) + ' · from ' + esc(i.from) + ' · ' + esc(ago(i.at)) + '</span></div></button>';
+      return '<button class="item todo-i" data-a="' + (i.kind === 'Registration' ? 'openUsers' : 'nav') + '" data-v="todo">' + urgTag(i.urgency) + '<div class="grow"><b>' + esc(i.title) + '</b><span class="sub">' + esc(i.kind) + ' · from ' + esc(i.from) + ' · ' + esc(ago(i.at)) + '</span></div></button>';
     }).join('') + '</div>' + (items.length > 8 ? '<p class="note">+ ' + (items.length - 8) + ' more in To do</p>' : '') : '<div class="empty">Nothing waiting for you.</div>';
     return t + '</section>';
   }
@@ -612,9 +612,10 @@
   function vManage() {
     var t = S.manageTab;
     var segs = [['groups', 'Groups'], ['gatherings', 'Gatherings']];
-    if (isAdmin()) { segs.push(['users', 'Users']); segs.push(['settings', 'Settings']); }
+    segs.push(['users', 'Users']);
+    if (isAdmin()) segs.push(['settings', 'Settings']);
     var b = '<div class="seg" role="tablist">' + segs.map(function (s) { return '<button role="tab" aria-selected="' + (t === s[0]) + '" class="' + (t === s[0] ? 'on' : '') + '" data-a="mTab" data-t="' + s[0] + '">' + s[1] + '</button>'; }).join('') + '</div>';
-    if (!isAdmin()) b += '<div class="banner">Changes you make here are sent to an Admin for approval.</div>';
+    if (!isAdmin() && t !== 'users') b += '<div class="banner">Changes you make here are sent to an Admin for approval.</div>';
     if (t === 'groups') {
       var gs = S.allGroups;
       b += '<button class="btn" data-a="editGroup">+ Add group</button><div class="card list">' + (gs ? (gs.length ? gs.map(function (g) {
@@ -626,17 +627,30 @@
           '<button class="btn sm danger" data-a="delSpecial" data-id="' + esc(e.eventId) + '">Delete</button></div>';
       }).join('') : '<div class="empty">No special gatherings scheduled.</div>') : '<div class="empty">Loading…</div>') + '</div>';
     } else if (t === 'users') {
-      var us = S.users || [], pend = us.filter(function (u) { return u.status === 'Pending'; }), act = us.filter(function (u) { return u.status !== 'Pending'; });
-      b += '<div class="sec-h"><h2>Pending registrations</h2><span>' + pend.length + '</span></div>';
-      b += pend.length ? pend.map(function (u) {
-        return '<div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div><b>' + esc(u.fullName) + '</b><div class="note">@' + esc(u.username) + ' · ' + esc((u.createdAt || '').slice(0, 10)) + '</div></div>' +
-          '<div class="row2"><div class="field"><label for="pr-' + esc(u.username) + '">Role</label><select class="select" id="pr-' + esc(u.username) + '">' + roleOpts('GS') + '</select></div>' +
-          '<div class="field"><label for="pg-' + esc(u.username) + '">Group</label><select class="select" id="pg-' + esc(u.username) + '"><option value="">—</option>' + groupOpts('') + '</select></div></div>' +
-          '<div class="row2"><button class="btn sm" data-a="approveUser" data-u="' + esc(u.username) + '">Approve</button><button class="btn sm plain" data-a="decline" data-u="' + esc(u.username) + '">Decline</button></div></div>';
-      }).join('') : '<div class="card empty">No pending registrations.</div>';
+      var us = S.users || [], pend = us.filter(function (u) { return u.status === 'Pending' || u.status === 'Pending Admin'; }), act = us.filter(function (u) { return u.status === 'Active' || u.status === 'Disabled'; });
+      b += '<button class="btn" data-a="addUser">+ Add user</button>' + (isAdmin() ? '' : '<p class="note">Users you add are sent to an Admin for approval. Registrations are confirmed by an Editor first, then approved by an Admin.</p>');
+      b += '<div class="sec-h"><h2>Waiting for approval</h2><span>' + pend.length + '</span></div>';
+      b += pend.length ? '<div class="cardgrid">' + pend.map(function (u) {
+        var atEditor = u.status === 'Pending';
+        var canAct = isAdmin() ? (!atEditor || !S.editorsExist) : atEditor;
+        var stageTxt = atEditor ? 'Registered · waiting for an Editor to confirm' : (u.addedBy ? 'Added by ' + u.addedBy : 'Confirmed by ' + u.confirmedBy) + ' · waiting for Admin approval';
+        var h = '<div class="card pad"><div><b>' + esc(u.fullName) + '</b><div class="note">@' + esc(u.username) + ' · ' + esc((u.createdAt || '').slice(0, 10)) + '</div></div>' +
+          '<div class="steps"><span class="on">1 · ' + (u.addedBy ? 'Added' : 'Registered') + '</span>→<span class="' + (atEditor ? '' : 'on') + '">2 · Editor</span>→<span>3 · Admin final</span></div><span class="sub pend">' + esc(stageTxt) + '</span>';
+        if (canAct) {
+          h += '<div class="row2"><div class="field"><label for="pr-' + esc(u.username) + '">Role</label><select class="select" id="pr-' + esc(u.username) + '">' + roleOpts(u.role || 'GS') + '</select></div>' +
+            '<div class="field"><label for="pg-' + esc(u.username) + '">Group</label><select class="select" id="pg-' + esc(u.username) + '"><option value="">—</option>' + groupOpts(u.groupId || '') + '</select></div></div>' +
+            (isAdmin() && atEditor ? '<p class="note">No Editors yet, so you can approve this directly.</p>' : '') +
+            '<div class="row2"><button class="btn sm" data-a="' + (isAdmin() ? 'approveUser' : 'confirmUser') + '" data-u="' + esc(u.username) + '">' + (isAdmin() ? 'Approve' : 'Confirm & send to Admin') + '</button>' +
+            '<button class="btn sm plain" data-a="decline" data-u="' + esc(u.username) + '">Decline</button></div>';
+        } else if (isAdmin() && atEditor) {
+          h += '<button class="btn sm plain" data-a="decline" data-u="' + esc(u.username) + '">Decline</button>';
+        } else if (u.role) h += '<span class="sub">Role: ' + esc(u.role) + (u.groupName ? ' · ' + esc(u.groupName) : '') + '</span>';
+        return h + '</div>';
+      }).join('') + '</div>' : '<div class="card empty">Nobody waiting for approval.</div>';
       b += '<div class="sec-h"><h2>All users</h2><span>' + act.length + '</span></div><div class="card list">' + act.map(function (u) {
-        return '<button class="item btnrow" data-a="editUser" data-u="' + esc(u.username) + '"><div class="grow"><b>' + esc(u.fullName) + '</b><span class="sub">@' + esc(u.username) + (u.groupName ? ' · ' + esc(u.groupName) : '') + '</span></div>' +
-          '<span class="tag ' + (u.status === 'Disabled' ? 'n' : u.role === 'Admin' ? 'x' : u.role === 'Editor' ? 'p' : 'b') + '">' + esc(u.status === 'Disabled' ? 'Disabled' : u.role) + '</span></button>';
+        var inner = '<div class="grow"><b>' + esc(u.fullName) + '</b><span class="sub">@' + esc(u.username) + (u.groupName ? ' · ' + esc(u.groupName) : '') + '</span></div>' +
+          '<span class="tag ' + (u.status === 'Disabled' ? 'n' : u.role === 'Admin' ? 'x' : u.role === 'Editor' ? 'p' : 'b') + '">' + esc(u.status === 'Disabled' ? 'Disabled' : u.role) + '</span>';
+        return isAdmin() ? '<button class="item btnrow" data-a="editUser" data-u="' + esc(u.username) + '">' + inner + '</button>' : '<div class="item">' + inner + '</div>';
       }).join('') + '</div>';
     } else if (t === 'settings') {
       var info = S.home && S.home.info || {};
@@ -785,6 +799,15 @@
         '<form data-f="case" class="form"><span class="lbl">CASE STATUS</span><div class="seg">' + CASES.map(function (c) { return '<button type="button" class="' + (sh.draft.caseStatus === c ? 'on' : '') + '" data-a="caseSt" data-v="' + c + '">' + c + '</button>'; }).join('') + '</div>' +
         '<div class="field"><label for="cr">Remarks</label><textarea id="cr" name="remarks" class="input ta" data-autofocus>' + esc(sh.draft.remarks) + '</textarea></div>' + btnPair('Save') + '</form>' +
         (r.history.length ? '<span class="lbl">HISTORY</span>' + r.history.map(function (h) { return '<div class="cmini"><div class="grow"><b>' + esc(h.status) + '</b><span class="sub">' + esc(h.remarks || '—') + '</span><span class="sub">' + esc(h.by) + ' · ' + esc(fmtDate(h.at, false)) + '</span></div></div>'; }).join('') : '');
+    } else if (sh.kind === 'addUser') {
+      var nu = sh.draft;
+      inner = '<h3>Add user</h3><div class="note">' + (isAdmin() ? 'The user can sign in right away.' : 'Goes to an Admin for approval.') + ' They will be asked to change the PIN at first sign-in.</div>' +
+        '<form data-f="addUser" class="form"><div class="field"><label for="nu-n">Full name</label><input id="nu-n" name="fullName" class="input" required value="' + esc(nu.fullName) + '" data-autofocus></div>' +
+        '<div class="row2"><div class="field"><label for="nu-u">Username</label><input id="nu-u" name="username" class="input" autocapitalize="none" required value="' + esc(nu.username) + '" placeholder="e.g. bro.mark"></div>' +
+        '<div class="field"><label for="nu-p">Temporary PIN</label><input id="nu-p" name="pin" class="input" required value="' + esc(nu.pin) + '" placeholder="at least 4"></div></div>' +
+        '<div class="row2"><div class="field"><label for="nu-r">Role</label><select id="nu-r" name="role" class="select">' + roleOpts(nu.role) + '</select></div>' +
+        '<div class="field"><label for="nu-g">Group (needed for GS)</label><select id="nu-g" name="groupId" class="select"><option value="">—</option>' + groupOpts(nu.groupId) + '</select></div></div>' +
+        btnPair(isAdmin() ? 'Add user' : 'Send for approval') + '</form>';
     } else if (sh.kind === 'user') {
       var uu = sh.item;
       inner = '<h3>' + esc(uu.fullName) + '</h3><div class="note">@' + esc(uu.username) + '</div><form data-f="user" class="form">' +
@@ -932,8 +955,14 @@
     delSpecial: function (el) { if (!confirm('Delete this gathering?')) return; api('deleteSpecial', { eventId: el.dataset.id }).then(function (r) { toast(sentMsg(r, 'Deleted.')); return loadManage(); }).catch(fail); },
     approveUser: function (el) {
       var u = el.dataset.u;
-      api('approveUser', { username: u, role: document.getElementById('pr-' + u).value, groupId: document.getElementById('pg-' + u).value }).then(function () { toast('Approved.'); return loadManage(); }).catch(fail);
+      api('approveUser', { username: u, role: document.getElementById('pr-' + u).value, groupId: document.getElementById('pg-' + u).value }).then(function () { toast('Approved. They can sign in now.'); return loadManage(); }).catch(fail);
     },
+    confirmUser: function (el) {
+      var u = el.dataset.u;
+      api('confirmUser', { username: u, role: document.getElementById('pr-' + u).value, groupId: document.getElementById('pg-' + u).value }).then(function (r) { toast(r.message); return loadManage(); }).catch(fail);
+    },
+    addUser: function () { S.sheet = { kind: 'addUser', draft: { fullName: '', username: '', pin: '', role: 'GS', groupId: S.groupId || '' } }; render(); },
+    openUsers: function () { S.manageTab = 'users'; go('manage'); },
     decline: function (el) { if (!confirm('Decline and delete this registration?')) return; api('declineUser', { username: el.dataset.u }).then(function () { toast('Declined.'); return loadManage(); }).catch(fail); },
     editUser: function (el) { S.sheet = { kind: 'user', item: (S.users || []).filter(function (u) { return u.username === el.dataset.u; })[0] }; render(); },
     monFilter: function (el) { S.monFilter = el.dataset.f; render(); },
@@ -993,6 +1022,9 @@
       api('saveGroup', { id: it.id, name: v.name, status: v.status || 'Active' }).then(function (r) {
         S.sheet = null; toast(sentMsg(r, 'Group saved.')); return refreshGroups().then(loadManage);
       }).catch(fail);
+    },
+    addUser: function (v) {
+      api('addUser', v).then(function (r) { S.sheet = null; toast(r.message); return loadManage(); }).catch(function (e) { keepForm(); fail(e); });
     },
     user: function (v) { api('saveUser', { username: S.sheet.item.username, role: v.role, groupId: v.groupId, status: v.status }).then(function () { S.sheet = null; toast('User saved.'); return loadManage(); }).catch(fail); },
     resetPin: function (v) { api('resetPin', { username: S.sheet.item.username, pin: v.pin }).then(function (r) { toast(r.message); }).catch(fail); },
