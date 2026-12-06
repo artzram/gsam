@@ -1,6 +1,6 @@
 // GSAM service worker: keeps the app screens available offline. Attendance data always comes live from the server.
-var CACHE = 'gsam-v1.0.0';
-var FILES = ['./', 'index.html', 'app.js', 'config.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
+var CACHE = 'pascon-v1.0.0';
+var FILES = ['./', 'index.html', 'app.js', 'config.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png', 'icons/logo-256.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));

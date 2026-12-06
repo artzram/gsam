@@ -1,11 +1,11 @@
 {
-  "name": "GSAM – Group Servant Attendance Monitoring",
-  "short_name": "GSAM",
+  "name": "Pascam Connect",
+  "short_name": "PasCon",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#1450C8",
+  "background_color": "#FFFFFF",
   "theme_color": "#1450C8",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
