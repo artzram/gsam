@@ -99,6 +99,12 @@ main{flex:1;padding:16px 16px calc(96px + var(--safe-b));display:flex;flex-direc
 .note{font-size:13px;color:var(--ink-3);line-height:1.5;margin:0}
 .err{background:var(--a-bg);color:var(--a-fg);border-radius:10px;padding:10px 12px;font-size:14px}
 .banner{background:var(--x-bg);color:var(--x-fg);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45}
+.seg.memtabs button{position:relative;flex:1 1 auto}
+.seg.memtabs .badge{position:static;display:inline-flex;margin-left:4px;vertical-align:middle}
+.rowtag{display:flex;align-items:center;gap:4px}
+.morebtn{border:none;background:transparent;font-size:12px;line-height:1.2;padding:4px 2px;white-space:nowrap;border-radius:6px;color:var(--ink-2);cursor:pointer}
+.morebtn:hover{background:#E8ECF1}
+.mact{display:flex;flex-direction:column;gap:8px}
 .banner.info{background:var(--blue-xl);color:var(--blue-dk)}
 .link{border:none;background:none;color:var(--blue);font-weight:600;font-size:13px;padding:6px 4px}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -310,12 +316,14 @@ nav.tabs button.on{color:var(--blue);font-weight:700}
 .badge{position:absolute;top:6px;left:56%;min-width:18px;height:18px;border-radius:9px;background:var(--gold);color:var(--ink);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
 
 /* Sheet & overlay */
-.overlay{position:fixed;inset:0;background:rgba(20,32,46,.5);z-index:20;display:flex;flex-direction:column;justify-content:flex-end}
-.sheet{background:#fff;border-radius:22px 22px 0 0;padding:12px 20px calc(24px + var(--safe-b));display:flex;flex-direction:column;gap:14px;max-width:560px;width:100%;margin:0 auto;max-height:92vh;overflow:auto}
-.wide .overlay{justify-content:center;align-items:center}
-.wide .sheet{border-radius:18px;max-width:560px;padding:20px 24px 24px}
-.wide .grab{display:none}
-.grab{width:40px;height:5px;border-radius:3px;background:var(--line-2);align-self:center}
+/* Pop-up windows: centred on every screen size; at most two levels */
+.overlay{position:fixed;inset:0;background:rgba(20,32,46,.5);z-index:20;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:16px 12px calc(16px + var(--safe-b))}
+.overlay.l2{z-index:30;background:rgba(20,32,46,.35)}
+.sheet{background:#fff;border-radius:18px;padding:18px 18px 20px;display:flex;flex-direction:column;gap:14px;max-width:560px;width:100%;margin:0 auto;max-height:88vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.overlay.l2 .sheet{max-width:520px;max-height:80vh}
+.wide .sheet{padding:20px 24px 24px}
+.grab{display:none}
+.sheet .list .item{padding:10px 0}
 .sheet h3{margin:0;font-size:18px}
 .sheet>.note{margin-top:-10px}
 .loading{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(244,246,249,.6)}
@@ -324,6 +332,42 @@ nav.tabs button.on{color:var(--blue);font-weight:700}
 .toast{position:fixed;left:50%;bottom:calc(90px + var(--safe-b));transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 16px;border-radius:12px;font-size:14px;z-index:40;max-width:90vw;box-shadow:0 6px 20px rgba(0,0,0,.2)}
 .toast.bad{background:var(--a-fg)}
 @media (max-width:420px){.cgrid{grid-template-columns:repeat(4,minmax(0,1fr))}.srow>span{flex-basis:120px}}
+
+/* Dashboard v2 */
+.infostrip{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:10px 16px;font-size:13px;color:var(--ink-2)}
+.infostrip span{display:inline-flex;align-items:center;gap:6px}.infostrip .link{margin-left:auto}
+.dash2,.dash3{display:grid;grid-template-columns:1fr;gap:14px}
+.wide .dash2{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}
+.wide .dash2 .pie-p{grid-row:span 2}
+.wide .dash3{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pie-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:18px 26px;justify-content:center;margin-top:6px}
+.pie{width:230px;height:230px;flex:none}
+.wide .pie{width:270px;height:270px}
+.pie-t{font-size:12px;font-weight:700;fill:#fff}
+.pie-c{font-size:30px;font-weight:700;fill:var(--ink)}.pie-s{font-size:11px;fill:var(--ink-3)}
+.pie-legend{flex:1;min-width:200px;display:flex;flex-direction:column}
+.lrow{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;padding:7px 0;border-bottom:1px solid var(--line)}
+.lrow:last-child{border-bottom:none}.lrow b{font-size:16px}
+.lrow i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:8px;vertical-align:-1px}
+.lrow.tot{margin-top:6px;border-top:2px solid var(--line-2)}.lrow small{color:var(--ink-3)}
+.cgrid2{display:grid;grid-template-columns:1fr 1fr;column-gap:18px}
+.cgrid2 .lrow:nth-last-child(2){border-bottom:none}
+.tablets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tablet{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1px solid transparent;border-radius:14px;padding:12px;cursor:pointer;font:inherit}
+.tablet b{font-size:26px;line-height:1.1}.tablet span{font-size:13px;font-weight:700}.tablet small{font-size:11px;opacity:.85}
+.tablet.act{background:var(--a-bg);color:var(--a-fg)}.tablet.urg{background:var(--x-bg);color:var(--x-fg)}
+.tablet.fol{background:var(--blue-xl);color:var(--blue-dk)}.tablet.ngr{background:#EEF0F3;color:var(--ink-2)}
+.tablet.zero{opacity:.6}.tablet:hover{border-color:var(--line-2)}
+.tag.act{background:var(--a-bg);color:var(--a-fg)}.tag.urg{background:var(--x-bg);color:var(--x-fg)}.tag.fol{background:var(--blue-xl);color:var(--blue-dk)}
+/* Registration */
+.reg-t .cellin.miss,.reg-t .cellbtn.miss,.form .miss{outline:2px solid #D64545;outline-offset:-2px;background:#FDECEC}
+span.lbl.miss{color:#B42318;outline:none;background:none}
+.reg-t td{min-width:120px}.reg-t td:nth-child(2){min-width:190px}.reg-t td.n{min-width:0}
+.trcell{display:flex;flex-direction:column;gap:4px}.reg-t td{vertical-align:top}.reg-t .muted{font-size:12px;color:var(--ink-3);display:block;padding:8px 4px}
+.enc-t.reg-t{min-width:1060px}.reg-t input.cellin{min-width:120px}.reg-t td{min-width:96px}.reg-t td:nth-child(2){min-width:160px}.reg-t th{white-space:normal}
+.nick{font-weight:500;color:var(--ink-3);font-size:.85em}
+.cellin.nickin{height:28px;font-size:12px;color:var(--ink-2);border-top:1px dashed var(--line)}
+.nickin::placeholder{color:#A3ADB9}
 </style>
 </head>
 <body>

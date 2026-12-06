@@ -15,7 +15,7 @@
     groupId: LS.get('groupId'), dashScope: LS.get('dashScope') || 'ALL', date: todayStr(), calMonth: todayStr().slice(0, 7),
     groups: [], home: null, alertsData: null, overview: null, wv: null, svcId: null, draft: {}, sheet: null,
     members: null, enc: null, requests: null, concerns: null, tasks: null, selTask: 0, cal: null,
-    manageTab: 'groups', todoTab: 'approvals', allGroups: null, specials: null, users: null, badge: 0, mon: null, monFilter: 'all', monScope: 'ALL'
+    manageTab: 'groups', todoTab: 'approvals', allGroups: null, specials: null, users: null, badge: 0, mon: null, monFilter: 'all', monScope: 'ALL', memTab: 'all', mlists: null, sheet2: null, reg: null
   };
 
   // ───────────── Utilities ─────────────
@@ -45,6 +45,7 @@
   function isMgr() { return S.user && (S.user.role === 'Admin' || S.user.role === 'Editor'); }
   function isAdmin() { return S.user && S.user.role === 'Admin'; }
   function isWide() { return window.innerWidth >= 960; }
+  function nick(m) { return m && m.nickname ? ' <small class="nick">“' + esc(m.nickname) + '”</small>' : ''; }
   function groupName(id) { if (id === 'ALL') return 'All groups'; var g = S.groups.filter(function (x) { return x.id === id; })[0]; return g ? g.name : (S.user && S.user.groupId === id ? S.user.groupName : ''); }
   function urgTag(u) { return '<span class="tag u-' + esc((u || 'Medium').toLowerCase()) + '">' + esc(u || 'Medium') + '</span>'; }
   function sentMsg(r, done) { return r && r.requested ? r.message || 'Sent for approval.' : done; }
@@ -68,6 +69,7 @@
     more: '<circle cx="5" cy="12" r="1.5"></circle><circle cx="12" cy="12" r="1.5"></circle><circle cx="19" cy="12" r="1.5"></circle>',
     back: '<path d="M15 18l-6-6 6-6"></path>',
     church: '<path d="M12 2v6M9 5h6"></path><path d="M5 22V12l7-4 7 4v10"></path><path d="M10 22v-5h4v5"></path>',
+    userplus: '<circle cx="9" cy="8" r="4"></circle><path d="M2 21a7 7 0 0 1 14 0"></path><path d="M19 8v6M22 11h-6"></path>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path>'
   };
   function icon(name, size, color) {
@@ -108,10 +110,10 @@
 
   // ───────────── Navigation & loading ─────────────
   function navItems(phone) {
-    if (!isMgr()) return [['dash', 'Dashboard', 'home'], ['attend', 'Attendance', 'check'], ['alerts', 'Alerts', 'alert'], ['members', 'Members', 'people'], ['account', 'Account', 'user']];
+    if (!isMgr()) return [['dash', 'Dashboard', 'home'], ['attend', 'Attendance', 'check'], ['members', 'Members', 'people'], ['account', 'Account', 'user']];
     if (phone) return [['dash', 'Dashboard', 'home'], ['attend', 'Attendance', 'check'], ['members', 'Members', 'people'], ['todo', 'To do', 'inbox'], ['more', 'More', 'more']];
-    return [['dash', 'Dashboard', 'home'], ['overview', 'Attendance overview', 'grid'], ['alerts', 'Group alerts', 'alert'], ['attend', 'Take attendance', 'check'],
-      ['members', 'Members', 'people'], ['monitor', 'Status monitor', 'pulse'], ['todo', 'To do', 'inbox'], ['tasks', 'Group tasks', 'list'], ['calendar', 'Calendar', 'cal'], ['manage', 'Manage', 'gear'], ['account', 'Account', 'user']];
+    return [['dash', 'Dashboard', 'home'], ['overview', 'Attendance overview', 'grid'], ['attend', 'Take attendance', 'check'],
+      ['members', 'Members', 'people'], ['registration', 'Registration', 'userplus'], ['monitor', 'Status monitor', 'pulse'], ['todo', 'To do', 'inbox'], ['tasks', 'Group tasks', 'list'], ['calendar', 'Calendar', 'cal'], ['manage', 'Manage', 'gear'], ['account', 'Account', 'user']];
   }
   var LOADERS = {
     dash: function () { return loadHome(); },
@@ -119,6 +121,7 @@
     overview: function () { return api('overview', { date: S.date }).then(function (o) { S.overview = o; render(); }); },
     attend: function () { return loadWeek(); },
     members: function () { return loadMembers(); },
+    registration: function () { regInit(); render(); },
     todo: function () { return loadTodo(); },
     tasks: function () { return api('tasks', {}).then(function (t) { S.tasks = t; render(); }); },
     calendar: function () { return api('activities', { month: S.calMonth }).then(function (c) { S.cal = c; render(); }); },
@@ -126,7 +129,7 @@
     monitor: function () { return api('monitor', { groupId: S.monScope }).then(function (m) { S.mon = m; render(); }); }
   };
   function go(view) {
-    S.view = view; S.sheet = null; window.scrollTo(0, 0);
+    S.view = view; S.sheet = null; S.sheet2 = null; window.scrollTo(0, 0);
     render();
     var l = LOADERS[view];
     if (l) { var p = l(); if (p && p.catch) p.catch(fail); }
@@ -177,8 +180,17 @@
   }
   function loadMembers() {
     var gid = isMgr() ? S.groupId : S.user.groupId;
+    if (isMgr() && S.memTab !== 'all') return api('memberLists').then(function (l) { S.mlists = l; render(); });
     if (!gid) { S.members = []; render(); return; }
-    return api('members', { groupId: gid }).then(function (m) { S.members = m; S.enc = isMgr() ? buildEnc(m) : null; render(); });
+    var calls = [api('members', { groupId: gid })];
+    if (isMgr()) calls.push(api('memberLists'));
+    return Promise.all(calls).then(function (r) { S.members = r[0]; if (r[1]) S.mlists = r[1]; S.enc = isMgr() ? buildEnc(r[0]) : null; render(); });
+  }
+  function findMember(id) {
+    var pools = [S.members || []];
+    if (S.mlists) pools = pools.concat([S.mlists.baptized, S.mlists.transferred, S.mlists.missing, S.mlists.archived]);
+    for (var i = 0; i < pools.length; i++) { var m = pools[i].filter(function (x) { return x.id === id; })[0]; if (m) return m; }
+    return null;
   }
   function loadTodo() {
     return Promise.all([api('requests', {}, true), api('concerns', {}, true)]).then(function (r) {
@@ -209,15 +221,15 @@
 
   // ───────────── Encoding table state ─────────────
   function encRow(m) {
-    var r = { id: m ? m.id : '', fullName: m ? m.name : '', groupId: m ? m.groupId : S.groupId, status: m ? m.status : 'Active',
+    var r = { id: m ? m.id : '', fullName: m ? m.name : '', nickname: m ? (m.nickname || '') : '', groupId: m ? m.groupId : S.groupId, status: m ? m.status : 'Active',
       sector: m ? m.sector.slice() : [], roles: m ? m.roles.slice() : [], birthdate: m ? (m.birthdate || '') : '', baptismDate: m ? (m.baptismDate || '') : '',
       pending: m ? m.pending : null, effSector: m ? m.effSector : [] };
     r.orig = JSON.stringify(encKey(r));
     return r;
   }
-  function encKey(r) { return [r.fullName.trim(), r.groupId, r.status, r.sector.slice().sort(), r.roles.slice().sort(), r.birthdate, r.baptismDate]; }
+  function encKey(r) { return [r.fullName.trim(), r.nickname.trim(), r.groupId, r.status, r.sector.slice().sort(), r.roles.slice().sort(), r.birthdate, r.baptismDate]; }
   function encChanged(r) { return (r.id || r.fullName.trim()) && JSON.stringify(encKey(r)) !== r.orig; }
-  function buildEnc(list) { var rows = list.map(encRow); for (var i = 0; i < 3; i++) rows.push(encRow(null)); return { rows: rows, errors: {} }; }
+  function buildEnc(list) { return { rows: list.map(encRow), errors: {} }; }
   function encDirty() { return !!S.enc && S.enc.rows.some(encChanged); }
   function normDate(v) {
     v = String(v || '').trim();
@@ -234,6 +246,7 @@
     else if (v === 'changePin') html = vForcedPin();
     else html = shell((VIEWS[v] || vDash)());
     if (S.sheet) html += vSheet();
+    if (S.sheet && S.sheet2) html += vSheet2();
     $app.innerHTML = html;
     $app.classList.toggle('wide', isWide() && !!S.user && ['login', 'register', 'changePin'].indexOf(v) < 0);
     var f = $app.querySelector('[data-autofocus]'); if (f) f.focus();
@@ -256,7 +269,7 @@
   function tabs() {
     var items = navItems(true);
     var cur = S.view;
-    if (isMgr() && ['overview', 'alerts', 'monitor', 'tasks', 'calendar', 'manage', 'account', 'more'].indexOf(cur) >= 0) cur = 'more';
+    if (isMgr() && ['overview', 'registration', 'monitor', 'tasks', 'calendar', 'manage', 'account', 'more'].indexOf(cur) >= 0) cur = 'more';
     return '<nav class="tabs" aria-label="Main"><div class="in" style="grid-template-columns:repeat(' + items.length + ',minmax(0,1fr))">' + items.map(function (i) {
       var on = cur === i[0];
       return '<button data-a="nav" data-v="' + i[0] + '" class="' + (on ? 'on' : '') + '"' + (on ? ' aria-current="page"' : '') + '>' + icon(i[2]) + i[1] +
@@ -310,36 +323,6 @@
   }
 
   // ───────────── Dashboard ─────────────
-  function vDash() {
-    var h = S.home, u = S.user;
-    var o = { title: 'Dashboard', sub: esc(isMgr() ? u.role + ' · ' + (h ? h.scopeName : '') : 'Group Servant · ' + (u.groupName || '')),
-      extra: isMgr() ? groupPicker('dashScope', S.dashScope, true) : '' };
-    if (!isMgr() && !u.groupId) { o.body = '<div class="card empty">You are not assigned to a group yet. Ask an Admin.</div>'; return o; }
-    if (!h) { o.body = loadingCard(); return o; }
-    var c = h.counts, b = '';
-    b += '<div class="dgrid">';
-    b += '<section class="card pad info"><div class="sec-h"><h2>Summary info</h2>' + (isAdmin() ? '<button class="link" data-a="editInfo">Edit</button>' : '') + '</div>' +
-      '<dl><dt>Local address</dt><dd>' + esc(h.info.address || '—') + '</dd><dt>Contact number</dt><dd>' + esc(h.info.phone || '—') + '</dd><dt>Contact person</dt><dd>' + esc(h.info.person || '—') + '</dd></dl></section>';
-    b += '<section class="card pad span2"><h2 class="h2">' + (h.scope === 'ALL' ? 'Membership' : esc(h.scopeName) + ' membership') + '</h2><div class="boxes">' +
-      box('', 'Total registered', c.registered) + box('fol', 'Active', c.active) + box('urg', 'On and off', c.onoff) + box('act', 'Inactive', c.inactive) +
-      box('', 'Newly baptised', c.newlyBaptised, 'within 1 year') + '</div></section>';
-    b += '<button class="card pad alerts span3" data-a="openAlerts"><div class="grow"><b>Attendance alerts · this week</b><div class="chips-s">' +
-      '<span class="tag a">' + h.alerts.action + ' need of action</span><span class="tag x">' + h.alerts.urgent + ' urgent</span><span class="tag b">' + h.alerts.followUp + ' follow-up</span></div></div>' + icon('back', 20, '#1450C8').replace('M15 18l-6-6 6-6', 'M9 6l6 6-6 6') + '</button>';
-    b += '<section class="card pad"><h2 class="h2">Sector membership</h2>' + SECTORS.map(function (s) {
-      var n = h.sectors[s[0]] || 0, max = Math.max(1, h.sectors.SC, h.sectors.PWD, h.sectors['SP-W']);
-      return '<div class="srow"><span>' + esc(s[1]) + ' <small>(' + s[0] + ')</small></span><div class="sbar"><i style="width:' + Math.round(n * 100 / max) + '%"></i></div><b>' + n + '</b></div>';
-    }).join('') + '</section>';
-    b += '<section class="card pad span2"><h2 class="h2">Committee membership</h2><div class="cgrid">' + ROLES.map(function (r) {
-      return '<div class="cbox"><b>' + (h.committees[r] || 0) + '</b><span>' + esc(r === 'GS' ? 'Group Servants' : r === 'Officer' ? 'Officers' : r) + '</span></div>';
-    }).join('') + '</div></section>';
-    b += '<section class="card pad span3"><div class="sec-h"><h2>Celebrations</h2><span>from 3 days before until a month after</span></div>' +
-      (h.celebrations.length ? '<div class="celebs">' + h.celebrations.map(celebCard).join('') + '</div>' : '<div class="empty">No birthdays or baptism anniversaries right now.</div>') + '</section>';
-    b += isMgr() ? mgrTodo(h) : gsTodo(h);
-    b += '<section class="card pad span3 calwrap">' + calendarHtml(h.calendar, false) + '</section>';
-    b += '</div>';
-    o.body = b;
-    return o;
-  }
   function box(cls, label, n, sub) { return '<div class="sbox ' + cls + '"><span class="l">' + esc(label) + '</span><span class="n">' + n + '</span>' + (sub ? '<span class="s">' + esc(sub) + '</span>' : '') + '</div>'; }
   function celebCard(c) {
     var d = new Date(c.date + 'T00:00:00Z');
@@ -350,16 +333,16 @@
   }
   function mgrTodo(h) {
     var items = h.todo;
-    var t = '<section class="card pad span3"><div class="sec-h"><h2>To do</h2><button class="link" data-a="nav" data-v="todo">Open all</button></div>';
+    var t = '<section class="card pad"><div class="sec-h"><h2>To do</h2><button class="link" data-a="nav" data-v="todo">Open all</button></div>';
     if (h.taskProgress) t += '<button class="taskline" data-a="nav" data-v="tasks">' + icon('list', 18) + '<span><b>Group tasks:</b> ' + h.taskProgress.open + ' open · ' + h.taskProgress.groupsPending + ' group(s) still pending</span></button>';
     t += items.length ? '<div class="list">' + items.slice(0, 8).map(function (i) {
-      return '<button class="item todo-i" data-a="' + (i.kind === 'Registration' ? 'openUsers' : 'nav') + '" data-v="todo">' + urgTag(i.urgency) + '<div class="grow"><b>' + esc(i.title) + '</b><span class="sub">' + esc(i.kind) + ' · from ' + esc(i.from) + ' · ' + esc(ago(i.at)) + '</span></div></button>';
+      return '<button class="item todo-i" data-a="' + (i.kind === 'Registration' ? 'openUsers' : i.kind === 'Placement' ? 'openMemTab' : 'nav') + '" data-v="' + (i.kind === 'Placement' ? esc(i.id) : 'todo') + '">' + urgTag(i.urgency) + '<div class="grow"><b>' + esc(i.title) + '</b><span class="sub">' + esc(i.kind) + ' · from ' + esc(i.from) + ' · ' + esc(ago(i.at)) + '</span></div></button>';
     }).join('') + '</div>' + (items.length > 8 ? '<p class="note">+ ' + (items.length - 8) + ' more in To do</p>' : '') : '<div class="empty">Nothing waiting for you.</div>';
     return t + '</section>';
   }
   function gsTodo(h) {
     var tasks = h.todo.tasks, cs = h.todo.concerns;
-    var t = '<section class="card pad span2"><div class="sec-h"><h2>To do</h2><span>' + tasks.filter(function (x) { return !x.done; }).length + ' open</span></div>';
+    var t = '<section class="card pad"><div class="sec-h"><h2>To do</h2><span>' + tasks.filter(function (x) { return !x.done; }).length + ' open</span></div>';
     t += tasks.length ? tasks.map(function (x) {
       var dis = x.done && !x.canUntick;
       return '<button class="task' + (x.done ? ' done' : '') + '" data-a="tick" data-id="' + esc(x.id) + '" data-done="' + (x.done ? '0' : '1') + '" aria-pressed="' + x.done + '"' + (dis ? ' disabled' : '') + '>' +
@@ -489,35 +472,92 @@
   // ───────────── Members ─────────────
   function vMembers() {
     var o = { title: 'Members', sub: esc(groupName(isMgr() ? S.groupId : S.user.groupId)), extra: isMgr() ? groupPicker('pickGroup', S.groupId) : '' };
+    if (isMgr() && S.memTab !== 'all') { o.extra = ''; o.sub = 'Member lists'; o.body = memTabs() + memList(); return o; }
     if (!S.members) { o.body = loadingCard(); return o; }
     if (!isMgr()) {
       o.body = '<p class="note">Tap a member to set their sector. Changes go to an Editor, then an Admin gives the final OK.</p><div class="card list">' + (S.members.length ? S.members.map(function (m) {
         var p = m.pending && m.pending.type === 'sector_set' ? m.pending : null;
-        var sub = p ? (p.stage === 'Editor' ? 'Waiting Editor approval' : 'Editor approved · waiting Admin') : (m.pending ? 'Change waiting approval' : 'Sector: ' + (m.effSector.join(', ') || 'None'));
-        return '<button class="item btnrow" data-a="gsSector" data-id="' + esc(m.id) + '"' + (m.pending ? ' disabled' : '') + '><div class="av">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + '</b><span class="sub' + (m.pending ? ' pend' : '') + '">' + esc(sub) + '</span>' +
+        var sub = p ? (p.stage === 'Editor' ? 'Waiting Editor approval' : 'Editor approved · waiting Admin') : (m.pending && m.pending.type === 'member_standing' ? 'Reported missing · waiting Editor' : m.pending ? 'Change waiting approval' : 'Sector: ' + (m.effSector.join(', ') || 'None'));
+        return '<button class="item btnrow" data-a="gsSector" data-id="' + esc(m.id) + '"' + (m.pending ? ' disabled' : '') + '><div class="av">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + nick(m) + '</b><span class="sub' + (m.pending ? ' pend' : '') + '">' + esc(sub) + '</span>' +
           (m.roles.length ? '<span class="sub">' + esc(m.roles.join(', ')) + '</span>' : '') + (m.status !== 'Active' ? '<span class="sub">' + esc(m.status) + '</span>' : '') + '</div><span class="tag ' + (m.effSector.length ? 'b' : 'n') + '">' + esc(m.effSector.join(', ') || 'None') + '</span></button>';
       }).join('') : '<div class="empty">No members yet.</div>') + '</div>';
       return o;
     }
-    if (isWide()) { o.body = encTable(); o.mainClass = 'mainwide'; return o; }
-    o.body = '<button class="btn" data-a="editMember">+ Add member</button><p class="note">For adding many members at once, open Pascam Connect on a computer or tablet to use the encoding table.</p><div class="card list">' + (S.members.length ? S.members.map(function (m) {
-      return '<button class="item btnrow" data-a="editMember" data-id="' + esc(m.id) + '"' + (m.pending ? ' disabled' : '') + '><div class="av">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + '</b><span class="sub">' +
+    var tabs = memTabs();
+    if (isWide()) { o.body = tabs + encTable(); o.mainClass = 'mainwide'; return o; }
+    o.body = tabs + '<p class="note">Tap a member to edit, place in a group, mark missing or archive. New members are added in <button class="link" data-a="nav" data-v="registration">Registration</button>.</p><div class="card list">' + (S.members.length ? S.members.map(function (m) {
+      return '<button class="item btnrow" data-a="memAct" data-id="' + esc(m.id) + '"><div class="av">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + nick(m) + '</b><span class="sub">' +
         esc([m.effSector.join(', '), m.roles.join(', ')].filter(Boolean).join(' · ') || '—') + '</span>' + (m.pending ? '<span class="sub pend">' + esc(m.pending.summary) + ' · waiting ' + esc(m.pending.stage) + '</span>' : '') + '</div>' +
         '<span class="tag ' + (m.status === 'Active' ? 'b' : m.status === 'Inactive' ? 'a' : 'x') + '">' + esc(m.status) + '</span></button>';
     }).join('') : '<div class="empty">No members in this group yet.</div>') + '</div>';
     return o;
   }
+  // ───────────── Member lists (newly baptized, transferred, missing, archived) ─────────────
+  function memTabs() {
+    var c = S.mlists ? S.mlists.counts : {};
+    var t = [['all', 'All members'], ['baptized', 'Newly baptized'], ['transferred', 'Newly transferred'], ['missing', 'Missing'], ['archived', 'Archived']];
+    return '<div class="seg memtabs" role="tablist">' + t.map(function (x) {
+      var n = x[0] === 'all' ? '' : (c[x[0]] != null ? ' · ' + c[x[0]] : '');
+      var warn = (x[0] === 'baptized' && c.overYear) ? ' <b class="badge">' + c.overYear + '</b>' : '';
+      return '<button role="tab" aria-selected="' + (S.memTab === x[0]) + '" class="' + (S.memTab === x[0] ? 'on' : '') + '" data-a="memTab" data-t="' + x[0] + '">' + x[1] + n + warn + '</button>';
+    }).join('') + '</div>';
+  }
+  function ageText(days) {
+    if (days < 14) return days + ' day' + (days === 1 ? '' : 's');
+    if (days < 60) return Math.floor(days / 7) + ' weeks';
+    var mo = Math.floor(days / 30.44);
+    return mo < 12 ? mo + ' months' : Math.floor(mo / 12) + ' yr ' + (mo % 12 ? (mo % 12) + ' mo' : '');
+  }
+  function memRow(m, sub, tag, extra) {
+    return '<button class="item btnrow" data-a="memAct" data-id="' + esc(m.id) + '"><div class="av">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + nick(m) + '</b><span class="sub">' + esc(sub) + '</span>' + (extra || '') + '</div>' + tag + '</button>';
+  }
+  function memList() {
+    var L = S.mlists;
+    if (!L) return loadingCard();
+    var t = S.memTab, b = '';
+    if (t === 'baptized') {
+      b += '<p class="note">Members baptized within the last year. Once a member passes one year, they should be placed in a regular group.</p>';
+      if (L.counts.overYear) b += '<div class="banner">' + icon('alert', 16) + ' ' + L.counts.overYear + ' member' + (L.counts.overYear > 1 ? 's are' : ' is') + ' past one year since baptism and should be placed in a group.</div>';
+      b += L.baptized.length ? '<div class="card list">' + L.baptized.map(function (m) {
+        var tag = m.overYear ? '<span class="tag a">Over 1 year · place in a group</span>' : m.groupId ? '<span class="tag n">' + esc(m.groupName) + '</span>' : '<span class="tag b">No group yet</span>';
+        return memRow(m, 'Baptized ' + fmtDate(m.baptismDate, false) + ', ' + m.baptismDate.slice(0, 4) + ' · ' + ageText(m.daysSince), tag);
+      }).join('') + '</div>' : '<div class="card empty">No one baptized in the last year.</div>';
+      b += '<button class="btn sm" style="align-self:flex-start" data-a="nav" data-v="registration">Register new members</button>';
+    } else if (t === 'transferred') {
+      b += '<p class="note">Members who transferred in from another Local and are not yet in a group. They leave this list once placed in a group.</p>';
+      b += L.transferred.length ? '<div class="card list">' + L.transferred.map(function (m) {
+        return memRow(m, 'From ' + (m.transferFrom || '—') + ' · ' + fmtDate(m.transferDate, false) + ', ' + String(m.transferDate).slice(0, 4), '<span class="tag b">No group yet</span>');
+      }).join('') + '</div>' : '<div class="card empty">No transferred members waiting for a group.</div>';
+      b += '<button class="btn sm" style="align-self:flex-start" data-a="nav" data-v="registration">Register new members</button>';
+    } else if (t === 'missing') {
+      b += '<p class="note">Missing members are off the attendance lists. Group Servants report them; an Editor confirms.</p>';
+      b += L.missing.length ? '<div class="card list">' + L.missing.map(function (m) {
+        if (m.pending && m.pending.type === 'member_standing') return memRow(m, 'Reported by ' + m.pending.by + (m.groupName ? ' · ' + m.groupName : ''), '<span class="tag x">Reported · waiting ' + esc(m.pending.stage) + '</span>');
+        return memRow(m, 'Missing since ' + fmtDate(m.standingDate, false) + ', ' + String(m.standingDate).slice(0, 4) + (m.groupName ? ' · ' + m.groupName : ''), '<span class="tag a">Missing</span>',
+          m.standingNote ? '<span class="sub">' + esc(m.standingNote) + '</span>' : '');
+      }).join('') + '</div>' : '<div class="card empty">No missing members.</div>';
+    } else {
+      b += '<p class="note">Archived members are kept for the record but left out of lists, counts and attendance. An Editor\'s archive or restore goes to an Admin for approval.</p>';
+      b += L.archived.length ? '<div class="card list">' + L.archived.map(function (m) {
+        return memRow(m, m.standingReason + ' · ' + fmtDate(m.standingDate, false) + ', ' + String(m.standingDate).slice(0, 4) + (m.groupName ? ' · was in ' + m.groupName : ''),
+          m.pending ? '<span class="tag x">Restore · waiting Admin</span>' : '<span class="tag n">Archived</span>', m.standingNote ? '<span class="sub">' + esc(m.standingNote) + '</span>' : '');
+      }).join('') + '</div>' : '<div class="card empty">No archived members.</div>';
+    }
+    return b;
+  }
+
   function encTable() {
     var e = S.enc, changed = e.rows.filter(encChanged).length;
-    var h = '<p class="note">Type directly in the table. <b>Tab</b> moves to the next cell. Paste rows copied from Excel into a Name cell (columns: Name, Birthdate, Date of baptism).' + (isAdmin() ? '' : ' Your changes go to an Admin for approval.') + '</p>';
+    var h = '<p class="note">Edit directly in the table; <b>Tab</b> moves to the next cell. Tap a row number for missing, archive and more. New members are added in <button class="link" data-a="nav" data-v="registration">Registration</button>.</p>';
     h += '<section class="card tablewrap enc"><table class="tbl enc-t"><thead><tr><th class="n">#</th><th>Name</th><th>Group</th><th>Sector</th><th>Member status</th><th>Birthdate ' + icon('lock', 12) + '</th><th>Date of baptism</th><th>Status</th><th>Row</th></tr></thead><tbody>';
     h += e.rows.map(function (r, i) {
       var lock = r.pending ? ' disabled' : '';
       var ch = encChanged(r), err = e.errors[i];
       var tag = r.pending ? '<span class="tag x">Waiting ' + esc(r.pending.stage) + '</span>' : err ? '<span class="tag a" title="' + esc(err) + '">Error</span>' : ch ? '<span class="tag ' + (r.id ? 'x' : 'b') + '">' + (r.id ? 'Edited' : 'New') + '</span>' : (r.id ? '<span class="tag n">Saved</span>' : '');
-      return '<tr class="' + (ch ? 'chg' : '') + (err ? ' errrow' : '') + '"><td class="n">' + (i + 1) + '</td>' +
-        '<td><input class="cellin" aria-label="Name, row ' + (i + 1) + '" data-enc="fullName" data-i="' + i + '" value="' + esc(r.fullName) + '" placeholder="' + (r.id ? '' : 'Type a name…') + '"' + lock + '></td>' +
-        '<td><select class="cellin" aria-label="Group, row ' + (i + 1) + '" data-enc="groupId" data-i="' + i + '"' + lock + '>' + S.groups.map(function (g) { return '<option value="' + esc(g.id) + '"' + (g.id === r.groupId ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select></td>' +
+      return '<tr class="' + (ch ? 'chg' : '') + (err ? ' errrow' : '') + '"><td class="n">' + (r.id ? '<button class="morebtn" data-a="memAct" data-id="' + esc(r.id) + '" aria-label="More for ' + esc(r.fullName) + '" title="Mark missing, archive, edit">' + (i + 1) + ' ⋯</button>' : (i + 1)) + '</td>' +
+        '<td><input class="cellin" aria-label="Name, row ' + (i + 1) + '" data-enc="fullName" data-i="' + i + '" value="' + esc(r.fullName) + '" placeholder="' + (r.id ? '' : 'Type a name…') + '"' + lock + '>' +
+          '<input class="cellin nickin" aria-label="Nickname, row ' + (i + 1) + '" data-enc="nickname" data-i="' + i + '" value="' + esc(r.nickname) + '" placeholder="Nickname (optional)"' + lock + '></td>' +
+        '<td><select class="cellin" aria-label="Group, row ' + (i + 1) + '" data-enc="groupId" data-i="' + i + '"' + lock + '><option value=""' + (r.groupId ? '' : ' selected') + '>No group yet</option>' + S.groups.map(function (g) { return '<option value="' + esc(g.id) + '"' + (g.id === r.groupId ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select></td>' +
         '<td><div class="sectg">' + SECTORS.map(function (s) {
           var on = r.sector.indexOf(s[0]) >= 0, auto = !on && s[0] === 'SC' && r.effSector.indexOf('SC') >= 0;
           return '<button class="tg' + (on ? ' on' : '') + (auto ? ' auto' : '') + '" title="' + esc(s[1]) + (auto ? ' (automatic, 60+)' : '') + '" aria-pressed="' + on + '" data-a="encSector" data-i="' + i + '" data-s="' + s[0] + '"' + lock + '>' + s[0] + '</button>';
@@ -529,9 +569,9 @@
         '<td>' + tag + (err ? '<div class="errtxt">' + esc(err) + '</div>' : '') + '</td></tr>';
     }).join('');
     h += '</tbody></table></section>';
-    h += '<div class="encbar"><button class="btn sm ghost" data-a="encAdd">+ Add 5 rows</button><span class="note">' + e.rows.filter(function (r) { return r.id; }).length + ' members · ' + changed + ' changed</span>' +
+    h += '<div class="encbar"><span class="note">' + e.rows.filter(function (r) { return r.id; }).length + ' members · ' + changed + ' changed</span>' +
       '<span class="grow"></span>' + (changed ? '<button class="btn sm plain" data-a="encUndo">Undo changes</button>' : '') +
-      '<button class="btn sm" data-a="encSave"' + (changed ? '' : ' disabled') + '>' + (isAdmin() ? 'Save ' : 'Send ') + changed + ' row' + (changed === 1 ? '' : 's') + (isAdmin() ? '' : ' for approval') + '</button></div>';
+      '<button class="btn sm" data-a="encSave"' + (changed ? '' : ' disabled') + '>' + 'Save ' + changed + ' row' + (changed === 1 ? '' : 's') + '</button></div>';
     return h;
   }
 
@@ -672,7 +712,7 @@
       pinForm(false) + '<button class="btn plain" style="max-width:480px" data-a="signOut">Sign out</button><p class="note">' + APP_NAME + ' (' + APP_SHORT + ') v1.0' + '</p>' };
   }
   function vMore() {
-    var items = [['overview', 'Attendance overview', 'grid'], ['alerts', 'Group alerts', 'alert'], ['monitor', 'Status monitor', 'pulse'], ['tasks', 'Group tasks', 'list'], ['calendar', 'Calendar', 'cal'], ['manage', 'Manage', 'gear'], ['account', 'Account', 'user']];
+    var items = [['overview', 'Attendance overview', 'grid'], ['registration', 'Registration', 'userplus'], ['monitor', 'Status monitor', 'pulse'], ['tasks', 'Group tasks', 'list'], ['calendar', 'Calendar', 'cal'], ['manage', 'Manage', 'gear'], ['account', 'Account', 'user']];
     return { title: 'More', sub: esc(S.user.role), body: '<div class="card list">' + items.map(function (i) {
       return '<button class="item btnrow" data-a="nav" data-v="' + i[0] + '">' + icon(i[2]) + '<div class="grow"><b>' + i[1] + '</b></div><span class="muted">›</span></button>';
     }).join('') + '</div>' };
@@ -714,7 +754,231 @@
     o.body = b;
     return o;
   }
-  var VIEWS = { monitor: vMonitor, dash: vDash, alerts: vAlerts, overview: vOverview, attend: vAttend, members: vMembers, todo: vTodo, tasks: vTasks, calendar: vCalendar, manage: vManage, account: vAccount, more: vMore };
+  var VIEWS = { monitor: vMonitor, registration: vRegistration, dash: vDash, alerts: vAlerts, overview: vOverview, attend: vAttend, members: vMembers, todo: vTodo, tasks: vTasks, calendar: vCalendar, manage: vManage, account: vAccount, more: vMore };
+  // ───────────── Dashboard (pie, committees, sectors, alert tablets, to do) ─────────────
+  var PIE_COLORS = { Active: '#2E9E5B', 'On and off': '#E8A317', Inactive: '#D64545', Missing: '#8A94A3' };
+  function pieSvg(parts) {
+    var total = parts.reduce(function (n, p) { return n + p.n; }, 0);
+    var R = 70, C = 2 * Math.PI * R, off = 0, svg = '';
+    if (!total) return '<svg viewBox="0 0 200 200" class="pie" role="img" aria-label="No members yet"><circle cx="100" cy="100" r="70" fill="none" stroke="#E8ECF1" stroke-width="44"></circle></svg>';
+    parts.forEach(function (p) {
+      if (!p.n) return;
+      var len = C * p.n / total;
+      svg += '<circle cx="100" cy="100" r="' + R + '" fill="none" stroke="' + p.color + '" stroke-width="44" stroke-dasharray="' + len.toFixed(2) + ' ' + (C - len).toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '" transform="rotate(-90 100 100)"></circle>';
+      var pct = Math.round(p.n * 100 / total);
+      if (pct >= 5) {
+        var mid = (off + len / 2) / C * 2 * Math.PI - Math.PI / 2;
+        svg += '<text x="' + (100 + R * Math.cos(mid)).toFixed(1) + '" y="' + (100 + R * Math.sin(mid) + 4).toFixed(1) + '" text-anchor="middle" class="pie-t">' + pct + '%</text>';
+      }
+      off += len;
+    });
+    return '<svg viewBox="0 0 200 200" class="pie" role="img" aria-label="' + esc(parts.map(function (p) { return p.label + ' ' + Math.round(p.n * 100 / total) + '%'; }).join(', ')) + '">' + svg +
+      '<text x="100" y="98" text-anchor="middle" class="pie-c">' + total + '</text><text x="100" y="116" text-anchor="middle" class="pie-s">members</text></svg>';
+  }
+  function vDash() {
+    var h = S.home, u = S.user;
+    var o = { title: 'Dashboard', sub: esc(isMgr() ? u.role + ' · ' + (h ? h.scopeName : '') : 'Group Servant · ' + (u.groupName || '')),
+      extra: isMgr() ? groupPicker('dashScope', S.dashScope, true) : '' };
+    if (!isMgr() && !u.groupId) { o.body = '<div class="card empty">You are not assigned to a group yet. Ask an Admin.</div>'; return o; }
+    if (!h) { o.body = loadingCard(); return o; }
+    var c = h.counts, b = '';
+    b += '<section class="card infostrip"><span>' + icon('church', 16) + ' ' + esc(h.info.address || 'No address yet') + '</span><span>☎ ' + esc(h.info.phone || '—') + '</span><span>' + icon('user', 16) + ' ' + esc(h.info.person || '—') + '</span>' +
+      (isAdmin() ? '<button class="link" data-a="editInfo">Edit</button>' : '') + '</section>';
+    var parts = [{ label: 'Active', n: c.active }, { label: 'On and off', n: c.onoff }, { label: 'Inactive', n: c.inactive }, { label: 'Missing', n: c.missing || 0 }]
+      .map(function (p) { p.color = PIE_COLORS[p.label]; return p; });
+    b += '<div class="dash2">';
+    b += '<section class="card pad pie-p"><h2 class="h2">' + (h.scope === 'ALL' ? 'Membership summary' : esc(h.scopeName) + ' membership') + '</h2><div class="pie-wrap">' + pieSvg(parts) +
+      '<div class="pie-legend">' + parts.map(function (p) { return '<div class="lrow"><span><i style="background:' + p.color + '"></i>' + p.label + '</span><b>' + p.n + '</b></div>'; }).join('') +
+      '<div class="lrow tot"><span>Total registered</span><b>' + c.registered + '</b></div><div class="lrow"><span>Newly baptized <small>(within 1 year)</small></span><b>' + c.newlyBaptised + '</b></div></div></div></section>';
+    b += '<section class="card pad com-p"><h2 class="h2">Committee membership</h2><div class="cgrid2">' + ROLES.map(function (r) {
+      return '<div class="lrow"><span>' + esc(r === 'GS' ? 'Group Servants' : r === 'Officer' ? 'Officers' : r === 'Youth Officer' ? 'Youth Officers' : r) + '</span><b>' + (h.committees[r] || 0) + '</b></div>';
+    }).join('') + '</div></section>';
+    b += '<section class="card pad sec-p"><h2 class="h2">Sector membership</h2>' + SECTORS.map(function (s) {
+      var n = h.sectors[s[0]] || 0, max = Math.max(1, h.sectors.SC, h.sectors.PWD, h.sectors['SP-W']);
+      return '<div class="srow"><span>' + esc(s[1]) + ' <small>(' + s[0] + ')</small></span><div class="sbar"><i style="width:' + Math.round(n * 100 / max) + '%"></i></div><b>' + n + '</b></div>';
+    }).join('') + '</section>';
+    b += '</div><div class="dash3">';
+    b += alertTablets(h);
+    b += isMgr() ? mgrTodo(h) : gsTodo(h);
+    b += '</div>';
+    b += '<section class="card pad"><div class="sec-h"><h2>Celebrations</h2><span>from 3 days before until a month after</span></div>' +
+      (h.celebrations.length ? '<div class="celebs">' + h.celebrations.map(celebCard).join('') + '</div>' : '<div class="empty">No birthdays or baptism anniversaries right now.</div>') + '</section>';
+    b += '<section class="card pad calwrap">' + calendarHtml(h.calendar, false) + '</section>';
+    o.body = b;
+    return o;
+  }
+  var ALERT_CATS = [['action', 'Need of action', 'urgent for about a month', 'act'], ['urgent', 'Urgent attention', 'under 2 attendances in 2 weeks', 'urg'],
+    ['followUp', 'Follow-up', 'missed a gathering this week', 'fol'], ['needsGroup', 'Needs a group', 'baptized over 1 year or transferred', 'ngr']];
+  function alertTablets(h) {
+    var cats = ALERT_CATS.filter(function (k) { return k[0] !== 'needsGroup' || h.needsGroup; });
+    return '<section class="card pad"><div class="sec-h"><h2>Group alerts' + (h.scope === 'ALL' ? ' · all groups' : '') + '</h2><span>this week</span></div><div class="tablets">' + cats.map(function (k) {
+      var n = h.alerts[k[0]] || 0;
+      return '<button class="tablet ' + k[3] + (n ? '' : ' zero') + '" data-a="alertCat" data-k="' + k[0] + '"><b>' + n + '</b><span>' + k[1] + '</span><small>' + k[2] + '</small></button>';
+    }).join('') + '</div><p class="note">Tap a tablet to see the groups and names.</p></section>';
+  }
+  function catInfo(k) { return ALERT_CATS.filter(function (x) { return x[0] === k; })[0]; }
+  function alertItem(k, m) {
+    if (k === 'action') return '<div class="item"><div class="av av-act">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + '</b><span class="sub">Urgent since ' + esc(fmtDate(m.since, false)) + ' · ' + (m.lastAttended ? 'last attended ' + esc(fmtDate(m.lastAttended, false)) : 'no attendance on record') + '</span>' + sickVisit(m.sickVisit) + '</div><span class="tag solid">' + m.weeks + ' wks</span></div>';
+    if (k === 'urgent') return '<div class="item"><div class="av av-urg">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + '</b><span class="sub">' + (m.lastAttended ? 'Last attended ' + esc(fmtDate(m.lastAttended, false)) : 'No attendance on record') + (m.weeks > 1 ? ' · urgent ' + m.weeks + ' weeks' : '') + '</span>' + sickVisit(m.sickVisit) + '</div><span class="tag x">' + m.present + ' of ' + m.held + '</span></div>';
+    return '<div class="item"><div class="grow"><b>' + esc(m.name) + '</b><span class="sub">' + esc((m.remarks || []).join(', ')) + '</span>' + sickVisit(m.sickVisit) + '</div><div class="cells">' + m.cells.map(function (c) {
+      var mark = c.state === 'in' ? '✓' : c.state === 'out' ? '✕' : '–';
+      return '<div class="cellm ' + c.state + '" title="' + esc(c.short + (c.detail ? ': ' + c.detail : '')) + '"><span>' + esc(c.short) + '</span><b>' + mark + '</b></div>';
+    }).join('') + '</div></div>';
+  }
+  // Level 1 / level 2 pop-ups for the alert tablets
+  function alertSheet(sh) {
+    var h = S.home, k = sh.cat, ci = catInfo(k);
+    if (k === 'needsGroup') {
+      var ng = h.needsGroup;
+      if (sh.sub) {
+        var list = ng[sh.sub];
+        return '<h3>' + (sh.sub === 'overYear' ? 'Baptized over 1 year' : 'Transferred') + ' · ' + list.length + '</h3><div class="note">Not yet placed in a group</div><div class="list">' + (list.length ? list.map(function (m) {
+          return '<div class="item"><div class="grow"><b>' + esc(m.name) + '</b><span class="sub">' + esc(sh.sub === 'overYear' ? 'Baptized ' + m.baptismDate : 'From ' + (m.from || '—') + ' · ' + (m.date || '')) + '</span></div></div>';
+        }).join('') : '<div class="empty">No one.</div>') + '</div><div class="pair"><button class="btn plain" data-a="closeSheet2">Back</button><button class="btn" data-a="openMemTab" data-v="' + (sh.sub === 'overYear' ? 'baptized' : 'transferred') + '">Place in a group</button></div>';
+      }
+      return '<h3>Needs a group · ' + h.alerts.needsGroup + '</h3><div class="note">' + esc(ci[2]) + '</div><div class="list">' +
+        [['overYear', 'Newly baptized past 1 year'], ['transferred', 'Newly transferred']].map(function (x) {
+          return '<button class="item btnrow" data-a="alertSub" data-v="' + x[0] + '"><div class="grow"><b>' + x[1] + '</b></div><span class="tag ' + (ng[x[0]].length ? 'a' : 'n') + '">' + ng[x[0]].length + '</span><span class="muted">›</span></button>';
+        }).join('') + '</div><div class="pair"><button class="btn plain" data-a="closeSheet">Close</button></div>';
+    }
+    var groups = h.alertGroups;
+    if (sh.groupId || groups.length === 1) {
+      var g = groups.filter(function (x) { return x.id === (sh.groupId || groups[0].id); })[0], names = g ? g[k] : [];
+      return '<h3>' + esc(g ? g.name : '') + ' · ' + esc(ci[1]) + '</h3><div class="note">' + esc(ci[2]) + '</div><div class="list">' + (names.length ? names.map(function (m) { return alertItem(k, m); }).join('') : '<div class="empty">No one in this list.</div>') + '</div>' +
+        '<div class="pair"><button class="btn plain" data-a="' + (sh.groupId && groups.length > 1 && sh.level === 2 ? 'closeSheet2' : 'closeSheet') + '">' + (sh.level === 2 ? 'Back' : 'Close') + '</button></div>';
+    }
+    var withAny = groups.filter(function (x) { return x[k].length; });
+    return '<h3>' + esc(ci[1]) + ' · ' + h.alerts[k] + '</h3><div class="note">' + esc(ci[2]) + ' · by group</div><div class="list">' + (withAny.length ? withAny.map(function (x) {
+      return '<button class="item btnrow" data-a="alertGroup" data-g="' + esc(x.id) + '"><div class="grow"><b>' + esc(x.name) + '</b></div><span class="tag ' + ci[3] + '">' + x[k].length + '</span><span class="muted">›</span></button>';
+    }).join('') : '<div class="empty">No group has anyone in this list.</div>') + '</div><div class="pair"><button class="btn plain" data-a="closeSheet">Close</button></div>';
+  }
+
+  // ───────────── Registration (batch and single) ─────────────
+  var REG_NEW = 'NEWLY_BAPTIZED', REG_TRANSFER = 'TRANSFERRED';
+  function regBlank() { return { fullName: '', nickname: '', group: '', sector: [], roles: [], birthdate: '', baptismDate: '', transferFrom: '', transferDate: '' }; }
+  function regInit() { if (!S.reg) S.reg = { tab: 'batch', rows: [regBlank(), regBlank(), regBlank(), regBlank(), regBlank()], errors: {}, tried: false, one: regBlank(), oneTried: false, oneError: '' }; }
+  function regUsed(r) { return !!(r.fullName.trim() || r.nickname.trim() || r.group || r.sector.length || r.roles.length || r.birthdate || r.baptismDate || r.transferFrom || r.transferDate); }
+  function regMissing(r) {
+    var m = [];
+    if (!r.fullName.trim()) m.push('fullName');
+    if (!r.group) m.push('group');
+    if (!r.sector.length) m.push('sector');
+    if (!r.roles.length) m.push('roles');
+    if (!r.birthdate) m.push('birthdate');
+    if (!r.baptismDate) m.push('baptismDate');
+    if (r.group === REG_TRANSFER) { if (!r.transferFrom.trim()) m.push('transferFrom'); if (!r.transferDate) m.push('transferDate'); }
+    return m;
+  }
+  var REG_LABELS = { fullName: 'Name', group: 'Group', sector: 'Sector', roles: 'Member status', birthdate: 'Birthdate', baptismDate: 'Date of baptism', transferFrom: 'Transferred from', transferDate: 'Date transferred' };
+  function regGroupOpts(sel) {
+    return '<option value=""' + (sel ? '' : ' selected') + ' disabled>Choose…</option>' + S.groups.map(function (g) { return '<option value="' + esc(g.id) + '"' + (g.id === sel ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') +
+      '<option value="' + REG_NEW + '"' + (sel === REG_NEW ? ' selected' : '') + '>Newly Baptized</option><option value="' + REG_TRANSFER + '"' + (sel === REG_TRANSFER ? ' selected' : '') + '>Transferred</option>';
+  }
+  function pickLabel(list) { return list.length ? (list[0] === 'None' ? 'None' : list.join(', ')) : 'Choose…'; }
+  function vRegistration() {
+    regInit();
+    var R = S.reg, o = { title: 'Registration', sub: 'Register new members' };
+    var b = '<div class="seg" role="tablist">' + [['batch', 'Batch register'], ['single', 'Single register']].map(function (t) {
+      return '<button role="tab" aria-selected="' + (R.tab === t[0]) + '" class="' + (R.tab === t[0] ? 'on' : '') + '" data-a="regTab" data-t="' + t[0] + '">' + t[1] + '</button>';
+    }).join('') + '</div>';
+    if (R.tab === 'single') { o.body = b + regSingle(); return o; }
+    var used = R.rows.filter(regUsed).length;
+    b += '<p class="note">Fill in <b>every field</b> of each row. Choose <b>None</b> for Sector or Member status when it does not apply. Choose <b>Newly Baptized</b> or <b>Transferred</b> in Group for members not yet in a group. Blank rows are skipped.</p>';
+    b += '<section class="card tablewrap enc"><table class="tbl enc-t reg-t"><thead><tr><th class="n">#</th><th>Name</th><th>Group</th><th>Sector</th><th>Member status</th><th>Birthdate</th><th>Date of baptism</th><th>If transferred: from Local · date</th></tr></thead><tbody>';
+    b += R.rows.map(function (r, i) {
+      var miss = R.tried && regUsed(r) ? regMissing(r) : [], err = R.errors[i];
+      var cls = function (f) { return miss.indexOf(f) >= 0 ? ' miss' : ''; };
+      var tr = r.group === REG_TRANSFER;
+      return '<tr class="' + (err || miss.length ? 'errrow' : '') + '"><td class="n">' + (i + 1) + '</td>' +
+        '<td><input class="cellin' + cls('fullName') + '" aria-label="Name, row ' + (i + 1) + '" data-reg="fullName" data-i="' + i + '" value="' + esc(r.fullName) + '" placeholder="Bro./Sis. Full name">' +
+          '<input class="cellin nickin" aria-label="Nickname, row ' + (i + 1) + '" data-reg="nickname" data-i="' + i + '" value="' + esc(r.nickname) + '" placeholder="Nickname (optional)">' + (err ? '<div class="errtxt">' + esc(err) + '</div>' : '') + '</td>' +
+        '<td><select class="cellin' + cls('group') + '" aria-label="Group, row ' + (i + 1) + '" data-reg="group" data-i="' + i + '">' + regGroupOpts(r.group) + '</select></td>' +
+        '<td><button class="cellbtn' + cls('sector') + '" data-a="regPick" data-f="sector" data-i="' + i + '">' + esc(pickLabel(r.sector)) + ' <span>▾</span></button></td>' +
+        '<td><button class="cellbtn' + cls('roles') + '" data-a="regPick" data-f="roles" data-i="' + i + '">' + esc(pickLabel(r.roles)) + ' <span>▾</span></button></td>' +
+        '<td><input type="date" class="cellin' + cls('birthdate') + '" aria-label="Birthdate, row ' + (i + 1) + '" data-reg="birthdate" data-i="' + i + '" value="' + esc(r.birthdate) + '" max="' + todayStr() + '"></td>' +
+        '<td><input type="date" class="cellin' + cls('baptismDate') + '" aria-label="Date of baptism, row ' + (i + 1) + '" data-reg="baptismDate" data-i="' + i + '" value="' + esc(r.baptismDate) + '" max="' + todayStr() + '"></td>' +
+        '<td>' + (tr ? '<div class="trcell"><input class="cellin' + cls('transferFrom') + '" aria-label="Transferred from, row ' + (i + 1) + '" data-reg="transferFrom" data-i="' + i + '" value="' + esc(r.transferFrom) + '" placeholder="Local of …">' +
+          '<input type="date" class="cellin' + cls('transferDate') + '" aria-label="Date transferred, row ' + (i + 1) + '" data-reg="transferDate" data-i="' + i + '" value="' + esc(r.transferDate) + '" max="' + todayStr() + '"></div>' : '<span class="muted">— not transferred</span>') + '</td></tr>';
+    }).join('');
+    b += '</tbody></table></section>';
+    b += '<div class="encbar"><button class="btn sm ghost" data-a="regAdd">+ Add 5 rows</button><span class="note">' + used + ' row' + (used === 1 ? '' : 's') + ' to register</span><span class="grow"></span>' +
+      (used ? '<button class="btn sm plain" data-a="regClear">Clear</button>' : '') + '<button class="btn sm" data-a="regSave"' + (used ? '' : ' disabled') + '>Save all ' + used + '</button></div>';
+    o.body = b; o.mainClass = isWide() ? 'mainwide' : '';
+    return o;
+  }
+  function regSingle() {
+    var R = S.reg, d = R.one, miss = R.oneTried ? regMissing(d) : [], tr = d.group === REG_TRANSFER;
+    var cls = function (f) { return miss.indexOf(f) >= 0 ? ' miss' : ''; };
+    return '<section class="card pad"><form data-f="regOne" class="form" novalidate>' +
+      '<div class="row2"><div class="field"><label for="r1n">Name</label><input id="r1n" class="input' + cls('fullName') + '" data-reg1="fullName" value="' + esc(d.fullName) + '" placeholder="Bro./Sis. Full name"></div>' +
+      '<div class="field"><label for="r1k">Nickname <small class="muted">(optional)</small></label><input id="r1k" class="input" data-reg1="nickname" value="' + esc(d.nickname) + '"></div></div>' +
+      '<div class="field"><label for="r1g">Group</label><select id="r1g" class="select' + cls('group') + '" data-reg1="group">' + regGroupOpts(d.group) + '</select></div>' +
+      (tr ? '<div class="row2"><div class="field"><label for="r1tf">Transferred from (Local)</label><input id="r1tf" class="input' + cls('transferFrom') + '" data-reg1="transferFrom" value="' + esc(d.transferFrom) + '"></div>' +
+        '<div class="field"><label for="r1td">Date transferred</label><input id="r1td" type="date" class="input' + cls('transferDate') + '" data-reg1="transferDate" value="' + esc(d.transferDate) + '" max="' + todayStr() + '"></div></div>' : '') +
+      '<span class="lbl' + cls('sector') + '">SECTOR (choose all that apply, or None)</span><div class="pills">' + [['None', 'None']].concat(SECTORS).map(function (s) {
+        var on = d.sector.indexOf(s[0]) >= 0; return '<button type="button" class="pill' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="reg1Pick" data-f="sector" data-v="' + esc(s[0]) + '">' + esc(s[0]) + '</button>';
+      }).join('') + '</div>' +
+      '<span class="lbl' + cls('roles') + '">MEMBER STATUS (choose all that apply, or None)</span><div class="pills">' + ['None'].concat(ROLES).map(function (r) {
+        var on = d.roles.indexOf(r) >= 0; return '<button type="button" class="pill' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="reg1Pick" data-f="roles" data-v="' + esc(r) + '">' + esc(r) + '</button>';
+      }).join('') + '</div>' +
+      '<div class="row2"><div class="field"><label for="r1b">Birthdate</label><input id="r1b" type="date" class="input' + cls('birthdate') + '" data-reg1="birthdate" value="' + esc(d.birthdate) + '" max="' + todayStr() + '"></div>' +
+      '<div class="field"><label for="r1p">Date of baptism</label><input id="r1p" type="date" class="input' + cls('baptismDate') + '" data-reg1="baptismDate" value="' + esc(d.baptismDate) + '" max="' + todayStr() + '"></div></div>' +
+      (miss.length ? '<div class="banner">Fill in: ' + miss.map(function (f) { return REG_LABELS[f]; }).join(', ') + '.</div>' : '') +
+      (R.oneError ? '<div class="banner">' + esc(R.oneError) + '</div>' : '') +
+      '<div class="pair"><button type="button" class="btn plain" data-a="reg1Clear">Clear</button><button class="btn" type="submit">Register member</button></div></form></section>';
+  }
+  function regPickSheet(sh) {
+    var opts = sh.f === 'sector' ? [['None', 'Not in any sector']].concat(SECTORS) : ['None'].concat(ROLES);
+    return '<h3>' + (sh.f === 'sector' ? 'Sector' : 'Member status') + ' · row ' + (sh.i + 1) + '</h3><div class="note">Choose all that apply, or None</div>' + chkList(opts, sh.pick, 'regPickToggle') +
+      '<div class="pair"><button type="button" class="btn plain" data-a="closeSheet">Cancel</button><button class="btn" data-a="regPickDone">Done</button></div>';
+  }
+  function togglePick(list, v) {
+    if (v === 'None') return list.indexOf('None') >= 0 ? [] : ['None'];
+    list = list.filter(function (x) { return x !== 'None'; });
+    var i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v);
+    return list;
+  }
+
+  var A2 = {
+    alertCat: function (el) { S.sheet2 = null; S.sheet = { kind: 'alert', cat: el.dataset.k, level: 1 }; render(); },
+    alertGroup: function (el) { S.sheet2 = { kind: 'alert', cat: S.sheet.cat, groupId: el.dataset.g, level: 2 }; render(); },
+    alertSub: function (el) { S.sheet2 = { kind: 'alert', cat: 'needsGroup', sub: el.dataset.v, level: 2 }; render(); },
+    closeSheet2: function () { S.sheet2 = null; render(); },
+    regTab: function (el) { S.reg.tab = el.dataset.t; render(); },
+    regAdd: function () { for (var k = 0; k < 5; k++) S.reg.rows.push(regBlank()); render(); },
+    regClear: function () { if (confirm('Clear all rows?')) { S.reg.rows = [regBlank(), regBlank(), regBlank(), regBlank(), regBlank()]; S.reg.errors = {}; S.reg.tried = false; render(); } },
+    regPick: function (el) { var i = +el.dataset.i, f = el.dataset.f; S.sheet = { kind: 'regPick', i: i, f: f, pick: S.reg.rows[i][f].slice() }; render(); },
+    regPickToggle: function (el) { S.sheet.pick = togglePick(S.sheet.pick, el.dataset.v); render(); },
+    regPickDone: function () { S.reg.rows[S.sheet.i][S.sheet.f] = S.sheet.pick; delete S.reg.errors[S.sheet.i]; S.sheet = null; render(); },
+    reg1Pick: function (el) { var d = S.reg.one; d[el.dataset.f] = togglePick(d[el.dataset.f], el.dataset.v); render(); },
+    reg1Clear: function () { S.reg.one = regBlank(); S.reg.oneTried = false; S.reg.oneError = ''; render(); },
+    regSave: function () {
+      var R = S.reg, idx = [], rows = [];
+      R.rows.forEach(function (r, i) { if (regUsed(r)) { idx.push(i); rows.push(r); } });
+      if (!rows.length) return;
+      R.tried = true; R.errors = {};
+      var bad = idx.filter(function (i) { return regMissing(R.rows[i]).length; });
+      if (bad.length) { render(); toast('Fill in all fields first · row' + (bad.length > 1 ? 's ' : ' ') + bad.map(function (i) { return i + 1; }).join(', '), true); return; }
+      api('registerMembers', { rows: rows }).then(function (res) {
+        if (res.errors.length) {
+          res.errors.forEach(function (e) { R.errors[idx[e.index]] = e.error; });
+          render(); toast('Nothing saved yet — fix ' + res.errors.length + ' row' + (res.errors.length > 1 ? 's' : '') + ' and save again.', true); return;
+        }
+        S.reg.rows = [regBlank(), regBlank(), regBlank(), regBlank(), regBlank()]; S.reg.tried = false; S.mlists = null;
+        render(); toast(res.saved + ' member' + (res.saved > 1 ? 's' : '') + ' registered.');
+      }).catch(fail);
+    }
+  };
+  var F2 = {
+    regOne: function () {
+      var R = S.reg; R.oneTried = true; R.oneError = '';
+      if (regMissing(R.one).length) { render(); return; }
+      api('registerMembers', { rows: [R.one] }).then(function (res) {
+        if (res.errors.length) { R.oneError = res.errors[0].error; render(); return; }
+        toast(R.one.fullName.trim() + ' registered.'); R.one = regBlank(); R.oneTried = false; S.mlists = null; render();
+      }).catch(fail);
+    }
+  };
 
   // ───────────── Pop-up sheets ─────────────
   function btnPair(saveLabel, saveAttr) { return '<div class="pair"><button type="button" class="btn plain" data-a="closeSheet">Cancel</button><button class="btn" ' + (saveAttr || 'type="submit"') + '>' + saveLabel + '</button></div>'; }
@@ -739,18 +1003,58 @@
         btnPair('Done', 'data-a="doneMark"');
     } else if (sh.kind === 'gsSector') {
       inner = '<h3>' + esc(sh.name) + '</h3><div class="note">Set sector · choose all that apply</div>' + chkList(SECTORS, sh.pick, 'pickSector') +
-        '<div class="steps"><span class="on">1 · You send</span>→<span>2 · Editor</span>→<span>3 · Admin final</span></div>' + btnPair('Send for approval', 'data-a="sendSector"');
+        '<div class="steps"><span class="on">1 · You send</span>→<span>2 · Editor</span>→<span>3 · Admin final</span></div>' + btnPair('Send for approval', 'data-a="sendSector"') +
+        '<button type="button" class="btn sm plain" style="margin-top:6px" data-a="gsMissing">Report this member as missing…</button>';
     } else if (sh.kind === 'member') {
       var dm = sh.draft;
       inner = '<h3>' + (dm.id ? 'Edit member' : 'Add member') + '</h3><form data-f="member" class="form">' +
-        '<div class="field"><label for="mn">Name</label><input id="mn" name="fullName" class="input" required value="' + esc(dm.fullName) + '" data-autofocus></div>' +
-        '<div class="row2"><div class="field"><label for="mg">Group</label><select id="mg" name="groupId" class="select">' + groupOpts(dm.groupId) + '</select></div>' +
+        '<div class="row2"><div class="field"><label for="mn">Name</label><input id="mn" name="fullName" class="input" required value="' + esc(dm.fullName) + '" data-autofocus></div>' +
+        '<div class="field"><label for="mnk">Nickname <small class="muted">(optional)</small></label><input id="mnk" name="nickname" class="input" value="' + esc(dm.nickname) + '"></div></div>' +
+        '<div class="row2"><div class="field"><label for="mg">Group</label><select id="mg" name="groupId" class="select"><option value=""' + (dm.groupId ? '' : ' selected') + '>No group yet</option>' + groupOpts(dm.groupId) + '</select></div>' +
         '<div class="field"><label for="ms">Status</label><select id="ms" name="status" class="select">' + MSTATUS.map(function (x) { return '<option' + (x === dm.status ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div></div>' +
         '<span class="lbl">SECTOR</span>' + chkList(SECTORS, dm.sector, 'mSector') +
         '<span class="lbl">MEMBER STATUS (choose all that apply)</span><div class="pills">' + ROLES.map(function (r) { var on = dm.roles.indexOf(r) >= 0; return '<button type="button" class="pill' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="mRole" data-v="' + esc(r) + '">' + esc(r) + '</button>'; }).join('') + '</div>' +
         '<div class="row2"><div class="field"><label for="mb">Birthdate ' + icon('lock', 12) + '</label><input id="mb" name="birthdate" type="date" class="input" value="' + esc(dm.birthdate) + '" max="' + todayStr() + '"></div>' +
         '<div class="field"><label for="mbp">Date of baptism</label><input id="mbp" name="baptismDate" type="date" class="input" value="' + esc(dm.baptismDate) + '" max="' + todayStr() + '"></div></div>' +
-        (isAdmin() ? '' : '<div class="banner">This goes to an Admin for approval.</div>') + btnPair(isAdmin() ? 'Save' : 'Send for approval') + '</form>';
+        '<div class="row2"><div class="field"><label for="mtf">Transferred from (Local)</label><input id="mtf" name="transferFrom" class="input" value="' + esc(dm.transferFrom) + '" placeholder="Leave blank if not a transferee"></div>' +
+        '<div class="field"><label for="mtd">Date transferred</label><input id="mtd" name="transferDate" type="date" class="input" value="' + esc(dm.transferDate) + '" max="' + todayStr() + '"></div></div>' +
+        '<p class="note">Newly baptized and transferred members may be saved with <b>No group yet</b>; they show in Members → Newly baptized / Newly transferred until placed in a group.</p>' +
+        btnPair('Save') + '</form>';
+    } else if (sh.kind === 'alert') {
+      inner = alertSheet(sh);
+    } else if (sh.kind === 'regPick') {
+      inner = regPickSheet(sh);
+    } else if (sh.kind === 'mact') {
+      var mm = findMember(sh.id) || {}, st = mm.standing || '', pd = mm.pending;
+      var info = [mm.groupId ? groupName(mm.groupId) : 'No group yet', mm.status, mm.baptismDate ? 'Baptized ' + mm.baptismDate : '', mm.transferFrom ? 'From ' + mm.transferFrom : ''].filter(Boolean).join(' · ');
+      var acts = '';
+      if (pd && pd.type === 'member_standing' && pd.stage === 'Editor' && !isAdmin()) {
+        acts += '<div class="banner">' + esc(pd.by) + ' reported this member as missing.</div><button class="btn" data-a="approve" data-id="' + esc(pd.id) + '">Confirm missing</button><button class="btn danger" data-a="reject" data-id="' + esc(pd.id) + '">Reject…</button>';
+      } else if (pd) {
+        acts += '<div class="banner">' + esc(pd.summary) + ' · waiting ' + esc(pd.stage) + '</div>';
+      } else if (st === 'Archived') {
+        acts += '<div class="note">' + esc(mm.standingReason) + ' · ' + esc(mm.standingDate) + (mm.standingNote ? ' · ' + esc(mm.standingNote) : '') + (mm.standingBy ? ' · by ' + esc(mm.standingBy) : '') + '</div>' +
+          '<button class="btn" data-a="setStanding" data-id="' + esc(sh.id) + '" data-v="">' + (isAdmin() ? 'Restore member' : 'Ask Admin to restore') + '</button>';
+      } else {
+        acts += '<button class="btn" data-a="editMember" data-id="' + esc(sh.id) + '">' + (mm.groupId ? 'Edit member' : 'Edit / place in a group') + '</button>';
+        if (st === 'Missing') acts += '<div class="note">Missing since ' + esc(mm.standingDate) + (mm.standingNote ? ' · ' + esc(mm.standingNote) : '') + '</div><button class="btn plain" data-a="setStanding" data-id="' + esc(sh.id) + '" data-v="">Mark as found</button>';
+        else acts += '<button class="btn plain" data-a="standingForm" data-id="' + esc(sh.id) + '" data-v="Missing">Mark as missing…</button>';
+        acts += '<button class="btn plain danger" data-a="standingForm" data-id="' + esc(sh.id) + '" data-v="Archived">Archive…</button>';
+      }
+      inner = '<h3>' + esc(mm.name) + '</h3><div class="note">' + esc(info) + '</div><div class="mact">' + acts + '</div><div class="pair"><button type="button" class="btn plain" data-a="closeSheet">Close</button></div>';
+    } else if (sh.kind === 'standing') {
+      var sm = findMember(sh.id) || {}, arch = sh.standing === 'Archived';
+      inner = '<h3>' + (arch ? 'Archive ' : 'Mark missing · ') + esc(sm.name) + '</h3><form data-f="standing" class="form">' +
+        (arch ? '<div class="field"><label for="sr">Reason</label><select id="sr" name="reason" class="select">' + ((S.mlists && S.mlists.reasons) || ['Transferred out', 'Deceased', 'Left the church', 'Duplicate entry', 'Other']).map(function (r) { return '<option>' + esc(r) + '</option>'; }).join('') + '</select></div>' : '') +
+        '<div class="field"><label for="sd">' + (arch ? 'Date' : 'Missing since') + '</label><input id="sd" name="date" type="date" class="input" value="' + todayStr() + '" max="' + todayStr() + '"></div>' +
+        '<div class="field"><label for="sn">' + (arch ? 'Note (optional)' : 'Note — last seen, what was tried') + '</label><textarea id="sn" name="note" class="input" rows="3"' + (arch ? '' : ' required') + '></textarea></div>' +
+        (arch && !isAdmin() ? '<div class="banner">Archiving goes to an Admin for approval.</div>' : '') +
+        (arch ? '' : '<div class="note">The member is taken off attendance lists until marked as found.</div>') +
+        btnPair(arch ? (isAdmin() ? 'Archive' : 'Send for approval') : 'Mark missing') + '</form>';
+    } else if (sh.kind === 'gsMissing') {
+      inner = '<h3>Report missing · ' + esc(sh.name) + '</h3><form data-f="gsMissing" class="form">' +
+        '<div class="field"><label for="gmn">What happened? (last seen, how you tried to reach them)</label><textarea id="gmn" name="note" class="input" rows="3" required data-autofocus></textarea></div>' +
+        '<div class="steps"><span class="on">1 · You report</span>→<span>2 · Editor confirms</span></div>' + btnPair('Send report') + '</form>';
     } else if (sh.kind === 'roles') {
       inner = '<h3>Member status</h3><div class="note">' + esc(S.enc.rows[sh.i].fullName || 'Row ' + (sh.i + 1)) + ' · choose all that apply</div><div class="pills">' + ROLES.map(function (r) {
         var on = sh.pick.indexOf(r) >= 0; return '<button type="button" class="pill' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="rolePick" data-v="' + esc(r) + '">' + esc(r) + '</button>';
@@ -819,6 +1123,10 @@
         '<button class="btn plain" data-a="closeSheet">Close</button>';
     }
     return '<div class="overlay" data-a="overlay"><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>' + inner + '</div></div>';
+  }
+  // Second (and last) pop-up level, shown on top of the first.
+  function vSheet2() {
+    return '<div class="overlay l2" data-a="overlay2"><div class="sheet" role="dialog" aria-modal="true">' + alertSheet(S.sheet2) + '</div></div>';
   }
   function urgencySeg(sel) {
     return '<span class="lbl">URGENCY</span><div class="seg">' + ['High', 'Medium', 'Low'].map(function (u) { return '<button type="button" class="' + (sel === u ? 'on' : '') + '" data-a="urg" data-v="' + u + '">' + u + '</button>'; }).join('') + '</div>';
@@ -889,11 +1197,21 @@
       api('requestSector', { memberId: S.sheet.memberId, sector: S.sheet.pick }).then(function (r) { S.sheet = null; toast(sentMsg(r, 'Sector saved.')); return loadMembers(); }).catch(fail);
     },
     editMember: function (el) {
-      var m = el.dataset.id ? S.members.filter(function (x) { return x.id === el.dataset.id; })[0] : null;
-      S.sheet = { kind: 'member', draft: m ? { id: m.id, fullName: m.name, groupId: m.groupId, status: m.status, sector: m.sector.slice(), roles: m.roles.slice(), birthdate: m.birthdate || '', baptismDate: m.baptismDate || '' }
-        : { id: '', fullName: '', groupId: S.groupId, status: 'Active', sector: [], roles: [], birthdate: '', baptismDate: '' } };
+      var m = el.dataset.id ? findMember(el.dataset.id) : null, nw = el.dataset.new;
+      S.sheet = { kind: 'member', draft: m ? { id: m.id, fullName: m.name, nickname: m.nickname || '', groupId: m.groupId, status: m.status, sector: m.sector.slice(), roles: m.roles.slice(), birthdate: m.birthdate || '', baptismDate: m.baptismDate || '', transferFrom: m.transferFrom || '', transferDate: m.transferDate || '' }
+        : { id: '', fullName: '', nickname: '', groupId: nw ? '' : S.groupId, status: 'Active', sector: [], roles: [], birthdate: '', baptismDate: nw === 'baptized' ? todayStr() : '', transferFrom: '', transferDate: nw === 'transferred' ? todayStr() : '' } };
       render();
     },
+    memTab: function (el) { if (!confirmLeave()) return; S.memTab = el.dataset.t; render(); loadMembers(); },
+    openMemTab: function (el) { S.memTab = el.dataset.v; go('members'); },
+    memAct: function (el) { S.sheet = { kind: 'mact', id: el.dataset.id }; render(); },
+    standingForm: function (el) { S.sheet = { kind: 'standing', id: el.dataset.id, standing: el.dataset.v }; render(); },
+    setStanding: function (el) {
+      var m = findMember(el.dataset.id);
+      if (!confirm((m.standing === 'Archived' ? 'Restore ' : 'Mark as found: ') + m.name + '?')) return;
+      api('setStanding', { memberId: m.id, standing: '' }).then(function (r) { S.sheet = null; toast(sentMsg(r, m.standing === 'Archived' ? 'Member restored.' : 'Marked as found.')); return loadMembers(); }).catch(fail);
+    },
+    gsMissing: function () { S.sheet = { kind: 'gsMissing', memberId: S.sheet.memberId, name: S.sheet.name }; render(); },
     mSector: function (el) { keepForm(); toggleIn(S.sheet.draft.sector, el.dataset.v); render(); },
     mRole: function (el) { keepForm(); toggleIn(S.sheet.draft.roles, el.dataset.v); render(); },
     encSector: function (el) { toggleIn(S.enc.rows[+el.dataset.i].sector, el.dataset.s); render(); },
@@ -904,7 +1222,7 @@
     encUndo: function () { if (confirm('Undo all unsaved changes in the table?')) { S.enc = buildEnc(S.members); render(); } },
     encSave: function () {
       var idx = [], rows = [];
-      S.enc.rows.forEach(function (r, i) { if (encChanged(r)) { idx.push(i); rows.push({ id: r.id, fullName: r.fullName, groupId: r.groupId, status: r.status, sector: r.sector, roles: r.roles, birthdate: r.birthdate, baptismDate: r.baptismDate }); } });
+      S.enc.rows.forEach(function (r, i) { if (encChanged(r)) { idx.push(i); rows.push({ id: r.id, fullName: r.fullName, nickname: r.nickname, groupId: r.groupId, status: r.status, sector: r.sector, roles: r.roles, birthdate: r.birthdate, baptismDate: r.baptismDate }); } });
       if (!rows.length) return;
       api('saveMembers', { rows: rows }).then(function (res) {
         var msg = [];
@@ -926,7 +1244,7 @@
     },
     // to do
     todoTab: function (el) { S.todoTab = el.dataset.t; render(); },
-    approve: function (el) { api('decideRequest', { id: el.dataset.id, decision: 'approve' }).then(function (r) { toast(r.status === 'Approved' ? 'Approved and applied.' : 'Approved and sent to Admin.'); return loadTodo(); }).catch(fail); },
+    approve: function (el) { api('decideRequest', { id: el.dataset.id, decision: 'approve' }).then(function (r) { S.sheet = null; toast(r.status === 'Approved' ? 'Approved and applied.' : 'Approved and sent to Admin.'); return S.view === 'members' ? loadMembers() : loadTodo(); }).catch(fail); },
     reject: function (el) { S.sheet = { kind: 'reject', id: el.dataset.id }; render(); },
     cancelReq: function (el) { if (!confirm('Cancel this request?')) return; api('cancelRequest', { id: el.dataset.id }).then(function () { toast('Request cancelled.'); return loadTodo(); }).catch(fail); },
     concernSeen: function (el) { api('updateConcern', { id: el.dataset.id, status: 'Seen' }).then(loadTodo).catch(fail); },
@@ -968,8 +1286,9 @@
     monFilter: function (el) { S.monFilter = el.dataset.f; render(); },
     openCase: function (el) { var r = S.mon.rows.filter(function (x) { return x.id === el.dataset.id; })[0]; S.sheet = { kind: 'case', id: r.id, draft: { caseStatus: r.caseStatus || 'Need Action', remarks: r.remarks || '' } }; render(); },
     caseSt: function (el) { keepForm(); S.sheet.draft.caseStatus = el.dataset.v; render(); },
-    closeSheet: function () { S.sheet = null; render(); },
-    overlay: function (el, e) { if (e.target === el) { S.sheet = null; render(); } }
+    closeSheet: function () { S.sheet = null; S.sheet2 = null; render(); },
+    overlay: function (el, e) { if (e.target === el) { S.sheet = null; S.sheet2 = null; render(); } },
+    overlay2: function (el, e) { if (e.target === el) { S.sheet2 = null; render(); } }
   };
   // Keep typed text in sheet forms when the sheet re-renders (e.g. after toggling a chip).
   function keepForm() {
@@ -995,12 +1314,20 @@
         if (S.view === 'changePin') start(); else render();
       }).catch(fail);
     },
+    standing: function (v) {
+      var sh = S.sheet;
+      api('setStanding', { memberId: sh.id, standing: sh.standing, reason: v.reason, date: v.date, note: v.note })
+        .then(function (r) { S.sheet = null; toast(sentMsg(r, sh.standing === 'Archived' ? 'Member archived.' : 'Marked as missing.')); return loadMembers(); }).catch(fail);
+    },
+    gsMissing: function (v) {
+      api('reportMissing', { memberId: S.sheet.memberId, note: v.note }).then(function (r) { S.sheet = null; toast(sentMsg(r, 'Reported.')); return loadMembers(); }).catch(fail);
+    },
     member: function (v) {
       var d = S.sheet.draft;
-      api('saveMember', { id: d.id, fullName: v.fullName, groupId: v.groupId, status: v.status, sector: d.sector, roles: d.roles, birthdate: v.birthdate, baptismDate: v.baptismDate })
+      api('saveMember', { id: d.id, fullName: v.fullName, nickname: v.nickname, groupId: v.groupId, status: v.status, sector: d.sector, roles: d.roles, birthdate: v.birthdate, baptismDate: v.baptismDate, transferFrom: v.transferFrom, transferDate: v.transferDate })
         .then(function (r) { S.sheet = null; toast(sentMsg(r, 'Member saved.')); return loadMembers(); }).catch(fail);
     },
-    reject: function (v) { api('decideRequest', { id: S.sheet.id, decision: 'reject', note: v.note }).then(function () { S.sheet = null; toast('Request rejected.'); return loadTodo(); }).catch(fail); },
+    reject: function (v) { api('decideRequest', { id: S.sheet.id, decision: 'reject', note: v.note }).then(function () { S.sheet = null; toast('Request rejected.'); return S.view === 'members' ? loadMembers() : loadTodo(); }).catch(fail); },
     resolve: function (v) { api('updateConcern', { id: S.sheet.id, status: 'Resolved', reply: v.reply }).then(function () { S.sheet = null; toast('Concern resolved.'); return loadTodo(); }).catch(fail); },
     concern: function (v) {
       api('sendConcern', { title: v.title, details: v.details, urgency: S.sheet.draft.urgency }).then(function (r) {
@@ -1035,6 +1362,8 @@
     },
     settings: function (v) { api('saveSettings', v).then(function (info) { if (S.home) S.home.info = info; toast('Saved.'); render(); }).catch(fail); }
   };
+  Object.assign(A, A2); Object.assign(F, F2);
+
 
   // ───────────── Events ─────────────
   $app.addEventListener('click', function (e) {
@@ -1055,6 +1384,8 @@
   $app.addEventListener('change', function (e) {
     var el = e.target, c = el.dataset.c;
     if (el.dataset.enc) { encInput(el); renderKeepFocus(); return; }
+    if (el.dataset.reg) { var rr = S.reg.rows[+el.dataset.i]; rr[el.dataset.reg] = el.value; delete S.reg.errors[+el.dataset.i]; if (el.dataset.reg === 'group') render(); return; }
+    if (el.dataset.reg1) { S.reg.one[el.dataset.reg1] = el.value; if (el.dataset.reg1 === 'group') render(); return; }
     if (c === 'pickGroup') {
       if (!confirmLeave()) { el.value = S.groupId; return; }
       S.groupId = el.value; LS.set('groupId', S.groupId); runLoader();
@@ -1069,6 +1400,8 @@
   $app.addEventListener('input', function (e) {
     var el = e.target, i = el.dataset.i;
     if (el.dataset.enc) { encInput(el); return; }
+    if (el.dataset.reg) { S.reg.rows[+el.dataset.i][el.dataset.reg] = el.value; return; }
+    if (el.dataset.reg1) { S.reg.one[el.dataset.reg1] = el.value; return; }
     if (i === 'rowLocal') { var r = S.draft[el.dataset.m]; if (r) r.local = el.value; return; }
     if (!i || !S.sheet) return;
     if (i === 'local') S.sheet.draft.local = el.value;
