@@ -368,6 +368,23 @@ span.lbl.miss{color:#B42318;outline:none;background:none}
 .nick{font-weight:500;color:var(--ink-3);font-size:.85em}
 .cellin.nickin{height:28px;font-size:12px;color:var(--ink-2);border-top:1px dashed var(--line)}
 .nickin::placeholder{color:#A3ADB9}
+.posbox{display:flex;flex-direction:column;gap:8px;background:#F6F8FB;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.posrow{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:10px}.posrow label{font-size:13px;font-weight:600;color:var(--ink-2)}
+.posrow .input,.posrow .select{height:40px}
+button.lrow,button.srow{width:100%;background:none;border:none;border-bottom:1px solid var(--line);font:inherit;color:inherit;text-align:left;cursor:pointer}
+button.srow{border-bottom:none;padding:6px 0}
+button.click:hover{background:#F4F7FC}
+.input.miss{outline:2px solid #D64545;outline-offset:-2px;background:#FDECEC}
+.side-user{display:flex;align-items:center;gap:8px}.side-user .grow{min-width:0}
+.logout{display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;border-radius:10px;padding:6px 9px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;flex:none}
+.logout:hover{background:rgba(255,255,255,.22)}
+.hdr-user{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-size:12px;color:var(--on-blue);margin:-4px 0 6px}
+.hdr-user span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tablets.four{grid-template-columns:repeat(2,minmax(0,1fr))}.tablets.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.wide .tablets.four{grid-template-columns:repeat(5,minmax(0,1fr))}
+.gcell{flex-wrap:wrap}.gcell .grow{min-width:0;flex:1 1 140px}.gbtns{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex:1 1 100%}
+.sub.fu{color:#B42318}
+.fu-flag{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;background:#FDECEC;color:#B42318;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:700;margin:2px 0}
 </style>
 </head>
 <body>
