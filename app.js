@@ -74,7 +74,7 @@
   function sentMsg(r, done) { return r && r.requested ? r.message || 'Sent for approval.' : done; }
   var SECTORS = [['SC', 'Senior citizen'], ['PWD', 'Person with disability'], ['SP-W', 'Solo parent / widow']];
   var ROLES = ['Officer', 'GS', 'Youth Officer', 'DRRT', 'GCOS', 'Youth', 'Choir', 'TK'];
-  var MSTATUS = ['Active', 'On and off', 'Inactive'];
+  var MSTATUS = ['Active', 'On and off', 'Inactive', 'Suspended'];
 
   var IC = {
     home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path>',
@@ -519,7 +519,7 @@
       o.body = '<p class="note">Tap a member to set their sector. Changes go to an Editor, then an Admin gives the final OK.</p><div class="card list">' + (S.members.length ? S.members.map(function (m) {
         var p = m.pending && m.pending.type === 'sector_set' ? m.pending : null;
         var sub = p ? (p.stage === 'Editor' ? 'Waiting Editor approval' : 'Editor approved · waiting Admin') : (m.pending && m.pending.type === 'member_standing' ? 'Reported missing · waiting Editor' : m.pending ? 'Change waiting approval' : 'Sector: ' + (m.effSector.join(', ') || 'None'));
-        return '<button class="item btnrow" data-a="gsSector" data-id="' + esc(m.id) + '"' + (m.pending ? ' disabled' : '') + '><div class="av">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + nick(m) + '</b><span class="sub' + (m.pending ? ' pend' : '') + '">' + esc(sub) + '</span>' +
+        return '<button class="item btnrow" data-a="gsSector" data-id="' + esc(m.id) + '"><div class="av">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + nick(m) + '</b><span class="sub' + (m.pending ? ' pend' : '') + '">' + esc(sub) + '</span>' +
           (m.roles.length ? '<span class="sub">' + esc(m.roles.join(', ')) + '</span>' : '') + (m.status !== 'Active' ? '<span class="sub">' + esc(m.status) + '</span>' : '') + '</div><span class="tag ' + (m.effSector.length ? 'b' : 'n') + '">' + esc(m.effSector.join(', ') || 'None') + '</span></button>';
       }).join('') : '<div class="empty">No members yet.</div>') + '</div>';
       return o;
@@ -579,7 +579,7 @@
       b += '<p class="note">Removed members are kept here for the record, by reason, and left out of lists, counts and attendance. Removing is requested by an Editor and approved by an Admin.</p>';
       var cats = [], byCat = {};
       L.archived.forEach(function (m) { var k = m.standingReason || 'Archived'; if (!byCat[k]) { byCat[k] = []; cats.push(k); } byCat[k].push(m); });
-      var order = ['Deceased', 'Transferred to', 'Archived', 'Other reason'];
+      var order = ['Deceased', 'Transferred to', 'Excommunicated', 'Archived', 'Other reason'];
       cats.sort(function (a, b) { var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 9 : ia) - (ib < 0 ? 9 : ib); });
       b += L.archived.length ? '<div class="chips-s">' + cats.map(function (k) { return '<span class="tag n">' + esc(k) + ' · ' + byCat[k].length + '</span>'; }).join('') + '</div>' + cats.map(function (k) {
         return '<div class="sec-h"><h2>' + esc(k) + '</h2><span>' + byCat[k].length + '</span></div><div class="card list">' + byCat[k].map(function (m) {
@@ -594,7 +594,7 @@
   function encTable() {
     var e = S.enc, changed = e.rows.filter(encChanged).length;
     var h = '<p class="note">Edit directly in the table; <b>Tab</b> moves to the next cell. Tap a row number for missing, archive and more.</p>';
-    h += '<section class="card tablewrap enc"><table class="tbl enc-t"><thead><tr><th class="n">#</th><th>Name</th><th>Group</th><th>Sector</th><th>Member status</th><th>Birthdate ' + icon('lock', 12) + '</th><th>Date of baptism</th><th>Status</th><th>Row</th></tr></thead><tbody>';
+    h += '<section class="card tablewrap enc"><table class="tbl enc-t"><thead><tr><th class="n">#</th><th>Name</th><th>Group</th><th>Sector</th><th>Church duties</th><th>Birthdate ' + icon('lock', 12) + '</th><th>Date of baptism</th><th>Status</th><th>Row</th></tr></thead><tbody>';
     h += e.rows.map(function (r, i) {
       var lock = r.pending ? ' disabled' : '';
       var ch = encChanged(r), err = e.errors[i];
@@ -780,10 +780,10 @@
   // ───────────── Status monitor ─────────────
   var CASES = ['Urgent', 'Need Action', 'Actioned'];
   function caseTag(c) { return c ? '<span class="tag c-' + esc(c.toLowerCase().replace(' ', '-')) + '">' + esc(c) + '</span>' : '<span class="tag n">Not set</span>'; }
-  function statusTag(st) { return '<span class="tag ' + (st === 'Active' ? 'b' : st === 'Inactive' ? 'a' : 'x') + '">' + esc(st) + '</span>'; }
+  function statusTag(st) { return '<span class="tag ' + (st === 'Active' ? 'b' : st === 'Inactive' ? 'a' : st === 'Suspended' ? 'susp' : 'x') + '">' + esc(st) + '</span>'; }
   var VIEWS = { monitor: vMonitor, registration: vRegistration, dash: vDash, alerts: vAlerts, overview: vOverview, attend: vAttend, members: vMembers, todo: vTodo, tasks: vTasks, calendar: vCalendar, manage: vManage, account: vAccount, more: vMore };
   // ───────────── Dashboard (pie, committees, sectors, alert tablets, to do) ─────────────
-  var PIE_COLORS = { Active: '#2E9E5B', 'On and off': '#E8A317', Inactive: '#D64545', Missing: '#8A94A3' };
+  var PIE_COLORS = { Active: '#2E9E5B', 'On and off': '#E8A317', Inactive: '#D64545', Suspended: '#7B5EA7', Missing: '#8A94A3' };
   function pieSvg(parts) {
     var total = parts.reduce(function (n, p) { return n + p.n; }, 0);
     var R = 70, C = 2 * Math.PI * R, off = 0, svg = '';
@@ -811,7 +811,7 @@
     var c = h.counts, b = '';
     b += '<section class="card infostrip"><span>' + icon('church', 16) + ' ' + esc(h.info.address || 'No address yet') + '</span><span>☎ ' + esc(h.info.phone || '—') + '</span><span>' + icon('user', 16) + ' ' + esc(h.info.person || '—') + '</span>' +
       (isAdmin() ? '<button class="link" data-a="editInfo">Edit</button>' : '') + '</section>';
-    var parts = [{ label: 'Active', n: c.active }, { label: 'On and off', n: c.onoff }, { label: 'Inactive', n: c.inactive }, { label: 'Missing', n: c.missing || 0 }]
+    var parts = [{ label: 'Active', n: c.active }, { label: 'On and off', n: c.onoff }, { label: 'Inactive', n: c.inactive }, { label: 'Suspended', n: c.suspended || 0 }, { label: 'Missing', n: c.missing || 0 }]
       .map(function (p) { p.color = PIE_COLORS[p.label]; return p; });
     b += '<div class="dash2">';
     b += '<section class="card pad pie-p"><h2 class="h2">' + (h.scope === 'ALL' ? 'Membership summary' : esc(h.scopeName) + ' membership') + '</h2><div class="pie-wrap">' + pieSvg(parts) +
@@ -905,7 +905,7 @@
     if (r.group === REG_TRANSFER) { if (!r.transferFrom.trim()) m.push('transferFrom'); if (!r.transferDate) m.push('transferDate'); }
     return m;
   }
-  var REG_LABELS = { fullName: 'Name', group: 'Group', sector: 'Sector', roles: 'Member status (and Officer / Youth Officer position)', birthdate: 'Birthdate', baptismDate: 'Date of baptism', transferFrom: 'Transferred from', transferDate: 'Date transferred' };
+  var REG_LABELS = { fullName: 'Name', group: 'Group', sector: 'Sector', roles: 'Church duties (and Officer / Youth Officer position)', birthdate: 'Birthdate', baptismDate: 'Date of baptism', transferFrom: 'Transferred from', transferDate: 'Date transferred' };
   function regGroupOpts(sel) {
     return '<option value=""' + (sel ? '' : ' selected') + ' disabled>Choose…</option>' + S.groups.map(function (g) { return '<option value="' + esc(g.id) + '"' + (g.id === sel ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') +
       '<option value="' + REG_NEW + '"' + (sel === REG_NEW ? ' selected' : '') + '>Newly Baptized</option><option value="' + REG_TRANSFER + '"' + (sel === REG_TRANSFER ? ' selected' : '') + '>Transferee</option>';
@@ -919,8 +919,8 @@
     }).join('') + '</div>';
     if (R.tab === 'single') { o.body = b + regSingle(); return o; }
     var used = R.rows.filter(regUsed).length;
-    b += '<p class="note">Fill in <b>every field</b> of each row. Choose <b>None</b> for Sector or Member status when it does not apply. Choose <b>Newly Baptized</b> or <b>Transferee</b> in Group for members not yet in a group. Tagging <b>GS</b> creates a GS user account (an Editor sets the username, then an Admin approves). Blank rows are skipped.</p>';
-    b += '<section class="card tablewrap enc"><table class="tbl enc-t reg-t"><thead><tr><th class="n">#</th><th>Name</th><th>Group</th><th>Sector</th><th>Member status</th><th>Birthdate</th><th>Date of baptism</th><th>If transferred: from Local · date</th></tr></thead><tbody>';
+    b += '<p class="note">Fill in <b>every field</b> of each row. Choose <b>None</b> for Sector or Church duties when it does not apply. Choose <b>Newly Baptized</b> or <b>Transferee</b> in Group for members not yet in a group. Tagging <b>GS</b> creates a GS user account (an Editor sets the username, then an Admin approves). Blank rows are skipped.</p>';
+    b += '<section class="card tablewrap enc"><table class="tbl enc-t reg-t"><thead><tr><th class="n">#</th><th>Name</th><th>Group</th><th>Sector</th><th>Church duties</th><th>Birthdate</th><th>Date of baptism</th><th>If transferred: from Local · date</th></tr></thead><tbody>';
     b += R.rows.map(function (r, i) {
       var miss = R.tried && regUsed(r) ? regMissing(r) : [], err = R.errors[i];
       var cls = function (f) { return miss.indexOf(f) >= 0 ? ' miss' : ''; };
@@ -954,7 +954,7 @@
       '<span class="lbl' + cls('sector') + '">SECTOR (choose all that apply, or None)</span><div class="pills">' + [['None', 'None']].concat(SECTORS).map(function (s) {
         var on = d.sector.indexOf(s[0]) >= 0; return '<button type="button" class="pill' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="reg1Pick" data-f="sector" data-v="' + esc(s[0]) + '">' + esc(s[0]) + '</button>';
       }).join('') + '</div>' +
-      '<span class="lbl' + cls('roles') + '">MEMBER STATUS (choose all that apply, or None)</span><div class="pills">' + ['None'].concat(ROLES).map(function (r) {
+      '<span class="lbl' + cls('roles') + '">CHURCH DUTIES (choose all that apply, or None)</span><div class="pills">' + ['None'].concat(ROLES).map(function (r) {
         var on = d.roles.indexOf(r) >= 0; return '<button type="button" class="pill' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="reg1Pick" data-f="roles" data-v="' + esc(r) + '">' + esc(r) + '</button>';
       }).join('') + '</div>' + posFields(d.roles, d.positions, 'reg1', R.oneTried) +
       '<div class="row2"><div class="field"><label for="r1b">Birthdate</label><input id="r1b" type="date" class="input' + cls('birthdate') + '" data-reg1="birthdate" value="' + esc(d.birthdate) + '" max="' + todayStr() + '"></div>' +
@@ -965,7 +965,7 @@
   }
   function regPickSheet(sh) {
     var opts = sh.f === 'sector' ? [['None', 'Not in any sector']].concat(SECTORS) : ['None'].concat(ROLES);
-    return '<h3>' + (sh.f === 'sector' ? 'Sector' : 'Member status') + ' · row ' + (sh.i + 1) + '</h3><div class="note">Choose all that apply, or None</div>' + chkList(opts, sh.pick, 'regPickToggle') + (sh.f === 'roles' ? posFields(sh.pick, sh.pos, 'pick', true) : '') +
+    return '<h3>' + (sh.f === 'sector' ? 'Sector' : 'Church duties') + ' · row ' + (sh.i + 1) + '</h3><div class="note">Choose all that apply, or None</div>' + chkList(opts, sh.pick, 'regPickToggle') + (sh.f === 'roles' ? posFields(sh.pick, sh.pos, 'pick', true) : '') +
       '<div class="pair"><button type="button" class="btn plain" data-a="closeSheet">Cancel</button><button class="btn" data-a="regPickDone">Done</button></div>';
   }
   function posOnly(roles, pos) { var o = {}; roles.forEach(function (r) { if (pos && pos[r]) o[r] = pos[r]; }); return o; }
@@ -991,7 +991,7 @@
   }
 
   // ───────────── Monitoring: tablets only; names appear in a pop-up ─────────────
-  var MON_CATS = [['Active', 'Active', 'fol'], ['On and off', 'On and off', 'urg'], ['Inactive', 'Inactive', 'act'], ['Sick', 'Sick', 'ngr', 'last 2 weeks'],
+  var MON_CATS = [['Active', 'Active', 'fol'], ['On and off', 'On and off', 'urg'], ['Inactive', 'Inactive', 'act'], ['Suspended', 'Suspended', 'ngr'], ['Sick', 'Sick', 'ngr', 'last 2 weeks'],
     ['waiting', 'Waiting confirmation', 'ngr', 'status changes'], ['Urgent', 'Urgent', 'act', 'case'], ['Need Action', 'Need Action', 'urg', 'case'], ['Actioned', 'Actioned', 'fol', 'case']];
   function monRows(k) {
     return S.mon.rows.filter(function (r) { return k === 'Sick' ? r.sick : k === 'waiting' ? !!r.pending : CASES.indexOf(k) >= 0 ? r.caseStatus === k : r.status === k; });
@@ -1002,8 +1002,8 @@
     if (!m) { o.body = loadingCard(); return o; }
     var c = m.counts;
     var tab = function (k) { var n = k[0] === 'waiting' ? c.waiting : c[k[0]] || 0; return '<button class="tablet ' + k[2] + (n ? '' : ' zero') + '" data-a="monCat" data-k="' + esc(k[0]) + '"><b>' + n + '</b><span>' + esc(k[1]) + '</span>' + (k[3] ? '<small>' + esc(k[3]) + '</small>' : '') + '</button>'; };
-    o.body = '<section class="card pad"><div class="sec-h"><h2>Member status</h2><span>' + m.rows.length + ' members · last ' + m.weeks + ' weeks</span></div><div class="tablets four">' + MON_CATS.slice(0, 5).map(tab).join('') + '</div></section>' +
-      '<section class="card pad"><div class="sec-h"><h2>Cases</h2><span>set by Editors and Admins</span></div><div class="tablets three">' + MON_CATS.slice(5).map(tab).join('') + '</div></section>' +
+    o.body = '<section class="card pad"><div class="sec-h"><h2>Member status</h2><span>' + m.rows.length + ' members · last ' + m.weeks + ' weeks</span></div><div class="tablets four">' + MON_CATS.slice(0, 6).map(tab).join('') + '</div></section>' +
+      '<section class="card pad"><div class="sec-h"><h2>Cases</h2><span>set by Editors and Admins</span></div><div class="tablets three">' + MON_CATS.slice(6).map(tab).join('') + '</div></section>' +
       '<p class="note">Tap a tablet to see the names. Tap a name to update its case and remarks.</p>';
     return o;
   }
@@ -1082,8 +1082,10 @@
         ao.map(function (o) { var on = d.status === 'A' && d.detail === o[0]; return '<button class="opt a' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="pick" data-st="A" data-dt="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' +
         btnPair('Done', 'data-a="doneMark"');
     } else if (sh.kind === 'gsSector') {
-      inner = '<h3>' + esc(sh.name) + '</h3><div class="note">Set sector · choose all that apply</div>' + chkList(SECTORS, sh.pick, 'pickSector') +
-        '<div class="steps"><span class="on">1 · You send</span>→<span>2 · Editor</span>→<span>3 · Admin final</span></div>' + btnPair('Send for approval', 'data-a="sendSector"') +
+      inner = '<h3>' + esc(sh.name) + '</h3><div class="note">You can change the nickname and the sector. For anything else, ask an Editor.</div>' +
+        '<div class="field"><label for="gnk">Nickname <small class="muted">(optional · saved at once)</small></label><input id="gnk" class="input" data-gsnick="1" value="' + esc(sh.nickname) + '"></div>' +
+        '<span class="lbl">SECTOR (choose all that apply)</span>' + (sh.pending ? '<div class="banner">A change is waiting for approval: ' + esc(sh.pending.summary) + '</div>' : chkList(SECTORS, sh.pick, 'pickSector') +
+        '<div class="steps"><span class="on">1 · You send</span>→<span>2 · Editor</span>→<span>3 · Admin final</span></div>') + btnPair('Save', 'data-a="sendSector"') +
         '<button type="button" class="btn sm plain" style="margin-top:6px" data-a="gsMissing">Report this member as missing…</button>';
     } else if (sh.kind === 'member') {
       var dm = sh.draft;
@@ -1093,7 +1095,7 @@
         '<div class="row2"><div class="field"><label for="mg">Group</label><select id="mg" name="groupId" class="select"><option value=""' + (dm.groupId ? '' : ' selected') + '>No group yet</option>' + groupOpts(dm.groupId) + '</select></div>' +
         '<div class="field"><label for="ms">Status</label><select id="ms" name="status" class="select">' + MSTATUS.map(function (x) { return '<option' + (x === dm.status ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div></div>' +
         '<span class="lbl">SECTOR</span>' + chkList(SECTORS, dm.sector, 'mSector') +
-        '<span class="lbl">MEMBER STATUS (choose all that apply)</span><div class="pills">' + ROLES.map(function (r) { var on = dm.roles.indexOf(r) >= 0; return '<button type="button" class="pill' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="mRole" data-v="' + esc(r) + '">' + esc(r) + '</button>'; }).join('') + '</div>' + posFields(dm.roles, dm.positions, 'member') +
+        '<span class="lbl">CHURCH DUTIES (choose all that apply)</span><div class="pills">' + ROLES.map(function (r) { var on = dm.roles.indexOf(r) >= 0; return '<button type="button" class="pill' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="mRole" data-v="' + esc(r) + '">' + esc(r) + '</button>'; }).join('') + '</div>' + posFields(dm.roles, dm.positions, 'member') +
         (dm.roles.indexOf('GS') >= 0 && !dm.hasUser ? (dm.gsAccount ? '<div class="banner info">GS user account: <b>@' + esc(dm.gsAccount.username) + '</b> · ' + esc(groupName(dm.gsAccount.groupId)) + ' · saved with the member <button type="button" class="link" data-a="gsEdit">Edit</button></div>'
           : '<div class="banner">No GS user details yet — it will wait in To do for a username. <button type="button" class="link" data-a="gsEdit">Set now</button></div>') : '') +
         '<div class="row2"><div class="field"><label for="mb">Birthdate ' + icon('lock', 12) + '</label><input id="mb" name="birthdate" type="date" class="input" value="' + esc(dm.birthdate) + '" max="' + todayStr() + '"></div>' +
@@ -1118,7 +1120,9 @@
         acts += '<div class="banner">' + esc(pd.summary) + ' · waiting ' + esc(pd.stage) + '</div>';
       } else if (st === 'Archived') {
         acts += '<div class="note">' + esc(mm.standingReason) + ' · ' + esc(mm.standingDate) + (mm.standingNote ? ' · ' + esc(mm.standingNote) : '') + (mm.standingBy ? ' · by ' + esc(mm.standingBy) : '') + '</div>' +
-          '<button class="btn" data-a="setStanding" data-id="' + esc(sh.id) + '" data-v="">' + (isAdmin() ? 'Restore member' : 'Ask Admin to restore') + '</button>';
+          '<button class="btn" data-a="setStanding" data-id="' + esc(sh.id) + '" data-v="">' + (isAdmin() ? 'Restore member' : 'Ask Admin to restore') + '</button>' +
+          (S.user.role === 'Editor' ? (mm.deleteFrom && mm.deleteFrom <= todayStr() ? '<button class="btn plain danger" data-a="delForm" data-id="' + esc(sh.id) + '">' + icon('trash', 16) + ' Delete permanently…</button>'
+            : '<div class="note">Can be deleted permanently from ' + esc(fmtDate(mm.deleteFrom, false)) + ', ' + esc(String(mm.deleteFrom).slice(0, 4)) + ' (after a year in Archived).</div>') : '');
       } else {
         acts += '<button class="btn" data-a="editMember" data-id="' + esc(sh.id) + '">' + (mm.groupId ? 'Edit member' : 'Edit / place in a group') + '</button>';
         if (st === 'Missing') acts += '<div class="note">Missing since ' + esc(mm.standingDate) + (mm.standingNote ? ' · ' + esc(mm.standingNote) : '') + '</div><button class="btn plain" data-a="setStanding" data-id="' + esc(sh.id) + '" data-v="">' + (isAdmin() ? 'Mark as found' : 'Mark as found (Admin approves)') + '</button>';
@@ -1147,12 +1151,19 @@
         (!isAdmin() ? '<div class="banner">Marking as missing goes to an Admin for approval before it is posted.</div>' : '') +
         '<div class="note">The member is taken off attendance lists until marked as found.</div>' +
         btnPair(isAdmin() ? 'Mark missing' : 'Send for approval') + '</form>';
+    } else if (sh.kind === 'delMember') {
+      var dmm = findMember(sh.id) || {};
+      inner = '<h3>Delete permanently · ' + esc(dmm.name) + '</h3><div class="banner">This removes the member and all their attendance records for good. It cannot be undone.</div>' +
+        '<div class="note">Archived: ' + esc(dmm.standingReason || '') + (dmm.standingNote ? ' · ' + esc(dmm.standingNote) : '') + '</div><form data-f="delMember" class="form">' +
+        '<div class="field"><label for="dr">Reason for deleting</label><textarea id="dr" name="reason" class="input" rows="2" required></textarea></div>' +
+        '<label class="chk"><input type="checkbox" name="sure" required> <span>I understand this cannot be undone</span></label>' +
+        '<div class="steps"><span class="on">1 · Editor requests</span>→<span>2 · Admin approves</span>→<span>3 · Deleted</span></div>' + btnPair('Send for approval') + '</form>';
     } else if (sh.kind === 'gsMissing') {
       inner = '<h3>Report missing · ' + esc(sh.name) + '</h3><form data-f="gsMissing" class="form">' +
         '<div class="field"><label for="gmn">What happened? (last seen, how you tried to reach them)</label><textarea id="gmn" name="note" class="input" rows="3" required data-autofocus></textarea></div>' +
         '<div class="steps"><span class="on">1 · You report</span>→<span>2 · Editor confirms</span></div>' + btnPair('Send report') + '</form>';
     } else if (sh.kind === 'roles') {
-      inner = '<h3>Member status</h3><div class="note">' + esc(S.enc.rows[sh.i].fullName || 'Row ' + (sh.i + 1)) + ' · choose all that apply</div><div class="pills">' + ROLES.map(function (r) {
+      inner = '<h3>Church duties</h3><div class="note">' + esc(S.enc.rows[sh.i].fullName || 'Row ' + (sh.i + 1)) + ' · choose all that apply</div><div class="pills">' + ROLES.map(function (r) {
         var on = sh.pick.indexOf(r) >= 0; return '<button type="button" class="pill' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="rolePick" data-v="' + esc(r) + '">' + esc(r) + '</button>';
       }).join('') + '</div>' + posFields(sh.pick, sh.pos, 'pick') + btnPair('Done', 'data-a="rolesDone"');
     } else if (sh.kind === 'reject') {
@@ -1306,10 +1317,15 @@
     concernAssign: function (el) { S.sheet = { kind: 'assign', id: el.dataset.id, draft: { assignTo: '' } }; render(); loadDirectory(); },
     urg: function (el) { keepForm(); S.sheet.draft.urgency = el.dataset.v; render(); },
     // members
-    gsSector: function (el) { var m = S.members.filter(function (x) { return x.id === el.dataset.id; })[0]; S.sheet = { kind: 'gsSector', memberId: m.id, name: m.name, pick: m.sector.slice() }; render(); },
+    gsSector: function (el) { var m = S.members.filter(function (x) { return x.id === el.dataset.id; })[0]; S.sheet = { kind: 'gsSector', memberId: m.id, name: m.name, pick: m.sector.slice(), orig: m.sector.slice().sort().join(','), nickname: m.nickname || '', origNick: m.nickname || '', pending: m.pending }; render(); },
     pickSector: function (el) { toggleIn(S.sheet.pick, el.dataset.v); render(); },
     sendSector: function () {
-      api('requestSector', { memberId: S.sheet.memberId, sector: S.sheet.pick }).then(function (r) { S.sheet = null; toast(sentMsg(r, 'Sector saved.')); return loadMembers(); }).catch(fail);
+      var sh = S.sheet, nick = (document.getElementById('gnk') || {}).value;
+      var nickCh = nick !== undefined && nick.trim() !== sh.origNick, secCh = !sh.pending && sh.pick.slice().sort().join(',') !== sh.orig;
+      if (!nickCh && !secCh) { S.sheet = null; render(); return; }
+      var p = nickCh ? api('setNickname', { memberId: sh.memberId, nickname: nick }) : Promise.resolve();
+      p.then(function () { return secCh ? api('requestSector', { memberId: sh.memberId, sector: sh.pick }) : null; })
+        .then(function (r) { S.sheet = null; toast(secCh ? sentMsg(r, 'Saved.') + (nickCh ? ' Nickname saved.' : '') : 'Nickname saved.'); return loadMembers(); }).catch(fail);
     },
     editMember: function (el) {
       var m = el.dataset.id ? findMember(el.dataset.id) : null, nw = el.dataset.new;
@@ -1321,6 +1337,7 @@
     openMemTab: function (el) { S.memTab = el.dataset.v; go('members'); },
     memAct: function (el) { S.sheet = { kind: 'mact', id: el.dataset.id }; render(); },
     standingForm: function (el) { S.sheet = { kind: 'standing', id: el.dataset.id, standing: el.dataset.v, draft: el.dataset.v === 'Archived' ? { reason: '', detail: '', date: todayStr(), note: '' } : null }; render(); },
+    delForm: function (el) { S.under = null; S.sheet = { kind: 'delMember', id: el.dataset.id }; render(); },
     pickRemove: function (el) { keepForm(); S.sheet.draft.reason = el.dataset.v; render(); },
     setStanding: function (el) {
       var m = findMember(el.dataset.id);
@@ -1422,7 +1439,7 @@
     overlay2: function (el, e) { if (e.target === el) { S.sheet2 = null; render(); } }
   };
   // Keep typed text in sheet forms when the sheet re-renders (e.g. after toggling a chip).
-  var REMOVE_REASONS = [['Deceased', 'Passed away'], ['Transferred to', 'Moved to another Local'], ['Archived', 'Keep on record only'], ['Other reason', 'State the reason']];
+  var REMOVE_REASONS = [['Deceased', 'Passed away'], ['Transferred to', 'Moved to another Local'], ['Excommunicated', 'Expelled from the church'], ['Archived', 'Keep on record only'], ['Other reason', 'State the reason']];
   function suggestUser(name) {
     var p = String(name || '').replace(/^(bro|sis)\.?\s+/i, '').toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).filter(Boolean);
     return (p.length > 1 ? p[0] + '.' + p[p.length - 1] : (p[0] || '')).slice(0, 30);
@@ -1466,6 +1483,10 @@
         toast('PIN changed.'); S.user.mustChange = false; LS.set('user', S.user);
         if (S.view === 'changePin') start(); else render();
       }).catch(fail);
+    },
+    delMember: function (v) {
+      if (!v.sure) { toast('Tick the box to confirm.', true); return; }
+      api('deleteMember', { memberId: S.sheet.id, reason: v.reason }).then(function (r) { S.sheet = null; toast(sentMsg(r, 'Deleted.')); return loadMembers(); }).catch(fail);
     },
     gsUser: function (v) {
       if (!/^[a-z0-9._]{3,30}$/.test(String(v.username || '').trim().toLowerCase())) { toast('Username: 3–30 letters, numbers, dots or underscores.', true); return; }
