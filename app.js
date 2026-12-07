@@ -94,6 +94,7 @@
     church: '<path d="M12 2v6M9 5h6"></path><path d="M5 22V12l7-4 7 4v10"></path><path d="M10 22v-5h4v5"></path>',
     userplus: '<circle cx="9" cy="8" r="4"></circle><path d="M2 21a7 7 0 0 1 14 0"></path><path d="M19 8v6M22 11h-6"></path>',
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="M16 17l5-5-5-5M21 12H9"></path>',
+    trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"></path><path d="M10 11v6M14 11v6"></path>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path>'
   };
   function icon(name, size, color) {
@@ -575,11 +576,17 @@
           m.standingNote ? '<span class="sub">' + esc(m.standingNote) + '</span>' : '');
       }).join('') + '</div>' : '<div class="card empty">No missing members.</div>';
     } else {
-      b += '<p class="note">Archived members are kept for the record but left out of lists, counts and attendance. An Editor\'s archive or restore goes to an Admin for approval.</p>';
-      b += L.archived.length ? '<div class="card list">' + L.archived.map(function (m) {
-        return memRow(m, m.standingReason + ' · ' + fmtDate(m.standingDate, false) + ', ' + String(m.standingDate).slice(0, 4) + (m.groupName ? ' · was in ' + m.groupName : ''),
-          m.pending ? '<span class="tag x">Restore · waiting Admin</span>' : '<span class="tag n">Archived</span>', m.standingNote ? '<span class="sub">' + esc(m.standingNote) + '</span>' : '');
-      }).join('') + '</div>' : '<div class="card empty">No archived members.</div>';
+      b += '<p class="note">Removed members are kept here for the record, by reason, and left out of lists, counts and attendance. Removing is requested by an Editor and approved by an Admin.</p>';
+      var cats = [], byCat = {};
+      L.archived.forEach(function (m) { var k = m.standingReason || 'Archived'; if (!byCat[k]) { byCat[k] = []; cats.push(k); } byCat[k].push(m); });
+      var order = ['Deceased', 'Transferred to', 'Archived', 'Other reason'];
+      cats.sort(function (a, b) { var ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 9 : ia) - (ib < 0 ? 9 : ib); });
+      b += L.archived.length ? '<div class="chips-s">' + cats.map(function (k) { return '<span class="tag n">' + esc(k) + ' · ' + byCat[k].length + '</span>'; }).join('') + '</div>' + cats.map(function (k) {
+        return '<div class="sec-h"><h2>' + esc(k) + '</h2><span>' + byCat[k].length + '</span></div><div class="card list">' + byCat[k].map(function (m) {
+          return memRow(m, (m.standingNote ? m.standingNote + ' · ' : '') + fmtDate(m.standingDate, false) + ', ' + String(m.standingDate).slice(0, 4) + (m.groupName ? ' · was in ' + m.groupName : ''),
+            m.pending ? '<span class="tag x">Restore · waiting Admin</span>' : '<span class="tag n">' + esc(k) + '</span>');
+        }).join('') + '</div>';
+      }).join('') : '<div class="card empty">No archived members.</div>';
     }
     return b;
   }
@@ -821,12 +828,21 @@
     b += alertTablets(h);
     b += isMgr() ? mgrTodo(h) : gsTodo(h);
     b += '</div>';
-    b += '<section class="card pad"><div class="sec-h"><h2>Celebrations</h2><span>from 3 days before until a month after</span></div>' +
-      (h.celebrations.length ? '<div class="celebs">' + h.celebrations.map(celebCard).join('') + '</div>' : '<div class="empty">No birthdays or baptism anniversaries right now.</div>') + '</section>';
+    var mem = h.memorials || [];
+    b += '<section class="card pad"><div class="sec-h"><h2>Celebrations' + (mem.length ? ' and remembrance' : '') + '</h2><span>from 3 days before until a month after</span></div>' +
+      (mem.length ? '<div class="celebs">' + mem.map(memorialCard).join('') + '</div>' : '') +
+      (h.celebrations.length ? '<div class="celebs">' + h.celebrations.map(celebCard).join('') + '</div>' : (mem.length ? '' : '<div class="empty">No birthdays or baptism anniversaries right now.</div>')) + '</section>';
     b += '<section class="card pad calwrap">' + calendarHtml(h.calendar, false) + '</section>';
     o.body = b;
     return o;
   }
+  function memorialCard(c) {
+    var d = new Date(c.date + 'T00:00:00Z');
+    return '<div class="celeb memorial"><div class="cal-ic"><span>' + MONTHS[d.getUTCMonth()].toUpperCase() + '</span><b>' + d.getUTCDate() + '</b></div>' +
+      '<div class="grow"><small class="mem-l">In loving memory</small><b>' + esc(c.name) + nick(c) + (h_scopeAll() && c.group ? ' <small>· ' + esc(c.group) + '</small>' : '') + '</b>' +
+      '<span class="sub">Passed away ' + (c.daysAgo === 0 ? 'today' : c.daysAgo === 1 ? 'yesterday' : c.daysAgo + ' days ago') + (c.note ? ' · ' + esc(c.note) : '') + '</span></div></div>';
+  }
+  function h_scopeAll() { return isMgr() && S.home && S.home.scope === 'ALL'; }
   var ALERT_CATS = [['action', 'Need of action', 'urgent for about a month', 'act'], ['urgent', 'Urgent attention', 'under 2 attendances in 2 weeks', 'urg'],
     ['followUp', 'Follow-up', 'missed a gathering this week', 'fol'], ['needsGroup', 'Needs a group', 'baptized over 1 year or transferees', 'ngr']];
   function alertTablets(h) {
@@ -1107,18 +1123,30 @@
         acts += '<button class="btn" data-a="editMember" data-id="' + esc(sh.id) + '">' + (mm.groupId ? 'Edit member' : 'Edit / place in a group') + '</button>';
         if (st === 'Missing') acts += '<div class="note">Missing since ' + esc(mm.standingDate) + (mm.standingNote ? ' · ' + esc(mm.standingNote) : '') + '</div><button class="btn plain" data-a="setStanding" data-id="' + esc(sh.id) + '" data-v="">' + (isAdmin() ? 'Mark as found' : 'Mark as found (Admin approves)') + '</button>';
         else acts += '<button class="btn plain" data-a="standingForm" data-id="' + esc(sh.id) + '" data-v="Missing">Mark as missing…</button>';
-        acts += '<button class="btn plain danger" data-a="standingForm" data-id="' + esc(sh.id) + '" data-v="Archived">Archive…</button>';
+        if (S.user.role === 'Editor') acts += '<button class="btn plain danger" data-a="standingForm" data-id="' + esc(sh.id) + '" data-v="Archived">' + icon('trash', 16) + ' Remove member…</button>';
+        else acts += '<div class="note">To remove a member, an Editor sends the request and you approve it in To do.</div>';
       }
       inner = '<h3>' + esc(mm.name) + '</h3><div class="note">' + esc(info) + '</div><div class="mact">' + acts + '</div><div class="pair"><button type="button" class="btn plain" data-a="closeSheet">Close</button></div>';
     } else if (sh.kind === 'standing') {
-      var sm = findMember(sh.id) || {}, arch = sh.standing === 'Archived';
-      inner = '<h3>' + (arch ? 'Archive ' : 'Mark missing · ') + esc(sm.name) + '</h3><form data-f="standing" class="form">' +
-        (arch ? '<div class="field"><label for="sr">Reason</label><select id="sr" name="reason" class="select">' + ((S.mlists && S.mlists.reasons) || ['Transferred out', 'Deceased', 'Left the church', 'Duplicate entry', 'Other']).map(function (r) { return '<option>' + esc(r) + '</option>'; }).join('') + '</select></div>' : '') +
-        '<div class="field"><label for="sd">' + (arch ? 'Date' : 'Missing since') + '</label><input id="sd" name="date" type="date" class="input" value="' + todayStr() + '" max="' + todayStr() + '"></div>' +
-        '<div class="field"><label for="sn">' + (arch ? 'Note (optional)' : 'Note — last seen, what was tried') + '</label><textarea id="sn" name="note" class="input" rows="3"' + (arch ? '' : ' required') + '></textarea></div>' +
-        (!isAdmin() ? '<div class="banner">' + (arch ? 'Archiving' : 'Marking as missing') + ' goes to an Admin for approval before it is posted.</div>' : '') +
-        (arch ? '' : '<div class="note">The member is taken off attendance lists until marked as found.</div>') +
-        btnPair(isAdmin() ? (arch ? 'Archive' : 'Mark missing') : 'Send for approval') + '</form>';
+      var sm = findMember(sh.id) || {}, arch = sh.standing === 'Archived', sd = sh.draft || {};
+      if (arch) {
+        var needDetail = sd.reason === 'Transferred to' || sd.reason === 'Other reason';
+        inner = '<h3>Remove member · ' + esc(sm.name) + '</h3><div class="note">Choose why this member is removed. After an Admin approves, they move to <b>Archived</b> under this reason and are removed from all lists.</div><form data-f="standing" class="form">' +
+          '<span class="lbl">REASON</span><div class="rgrid">' + REMOVE_REASONS.map(function (r) {
+            var on = sd.reason === r[0];
+            return '<button type="button" class="rbtn' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="pickRemove" data-v="' + esc(r[0]) + '"><b>' + esc(r[0]) + '</b><small>' + esc(r[1]) + '</small></button>';
+          }).join('') + '</div>' +
+          (needDetail ? '<div class="field"><label for="sx">' + (sd.reason === 'Transferred to' ? 'Transferred to which Local?' : 'State the reason') + '</label><input id="sx" name="detail" class="input" required value="' + esc(sd.detail || '') + '" placeholder="' + (sd.reason === 'Transferred to' ? 'Local of …' : '') + '" data-autofocus></div>' : '') +
+          '<div class="row2"><div class="field"><label for="sd">Date</label><input id="sd" name="date" type="date" class="input" value="' + esc(sd.date || todayStr()) + '" max="' + todayStr() + '"></div>' +
+          '<div class="field"><label for="sn">Note (optional)</label><input id="sn" name="note" class="input" value="' + esc(sd.note || '') + '"></div></div>' +
+          '<div class="steps"><span class="on">1 · Editor requests</span>→<span>2 · Admin approves</span>→<span>3 · Moved to Archived</span></div>' +
+          btnPair('Send for approval') + '</form>';
+      } else inner = '<h3>Mark missing · ' + esc(sm.name) + '</h3><form data-f="standing" class="form">' +
+        '<div class="field"><label for="sd">Missing since</label><input id="sd" name="date" type="date" class="input" value="' + todayStr() + '" max="' + todayStr() + '"></div>' +
+        '<div class="field"><label for="sn">Note — last seen, what was tried</label><textarea id="sn" name="note" class="input" rows="3" required></textarea></div>' +
+        (!isAdmin() ? '<div class="banner">Marking as missing goes to an Admin for approval before it is posted.</div>' : '') +
+        '<div class="note">The member is taken off attendance lists until marked as found.</div>' +
+        btnPair(isAdmin() ? 'Mark missing' : 'Send for approval') + '</form>';
     } else if (sh.kind === 'gsMissing') {
       inner = '<h3>Report missing · ' + esc(sh.name) + '</h3><form data-f="gsMissing" class="form">' +
         '<div class="field"><label for="gmn">What happened? (last seen, how you tried to reach them)</label><textarea id="gmn" name="note" class="input" rows="3" required data-autofocus></textarea></div>' +
@@ -1292,7 +1320,8 @@
     memTab: function (el) { if (!confirmLeave()) return; S.memTab = el.dataset.t; render(); loadMembers(); },
     openMemTab: function (el) { S.memTab = el.dataset.v; go('members'); },
     memAct: function (el) { S.sheet = { kind: 'mact', id: el.dataset.id }; render(); },
-    standingForm: function (el) { S.sheet = { kind: 'standing', id: el.dataset.id, standing: el.dataset.v }; render(); },
+    standingForm: function (el) { S.sheet = { kind: 'standing', id: el.dataset.id, standing: el.dataset.v, draft: el.dataset.v === 'Archived' ? { reason: '', detail: '', date: todayStr(), note: '' } : null }; render(); },
+    pickRemove: function (el) { keepForm(); S.sheet.draft.reason = el.dataset.v; render(); },
     setStanding: function (el) {
       var m = findMember(el.dataset.id);
       if (!confirm((m.standing === 'Archived' ? 'Restore ' : 'Mark as found: ') + m.name + '?')) return;
@@ -1393,6 +1422,7 @@
     overlay2: function (el, e) { if (e.target === el) { S.sheet2 = null; render(); } }
   };
   // Keep typed text in sheet forms when the sheet re-renders (e.g. after toggling a chip).
+  var REMOVE_REASONS = [['Deceased', 'Passed away'], ['Transferred to', 'Moved to another Local'], ['Archived', 'Keep on record only'], ['Other reason', 'State the reason']];
   function suggestUser(name) {
     var p = String(name || '').replace(/^(bro|sis)\.?\s+/i, '').toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).filter(Boolean);
     return (p.length > 1 ? p[0] + '.' + p[p.length - 1] : (p[0] || '')).slice(0, 30);
@@ -1446,8 +1476,11 @@
     },
     standing: function (v) {
       var sh = S.sheet;
-      api('setStanding', { memberId: sh.id, standing: sh.standing, reason: v.reason, date: v.date, note: v.note })
-        .then(function (r) { S.sheet = null; toast(sentMsg(r, sh.standing === 'Archived' ? 'Member archived.' : 'Marked as missing.')); return loadMembers(); }).catch(fail);
+      var arch = sh.standing === 'Archived', d = sh.draft || {};
+      if (arch && !d.reason) { toast('Choose a reason.', true); return; }
+      var note = arch ? [String(v.detail || '').trim(), String(v.note || '').trim()].filter(Boolean).join(' · ') : v.note;
+      api('setStanding', { memberId: sh.id, standing: sh.standing, reason: arch ? d.reason : '', date: v.date, note: note })
+        .then(function (r) { S.sheet = null; toast(sentMsg(r, arch ? 'Member removed.' : 'Marked as missing.')); return loadMembers(); }).catch(fail);
     },
     gsMissing: function (v) {
       api('reportMissing', { memberId: S.sheet.memberId, note: v.note }).then(function (r) { S.sheet = null; toast(sentMsg(r, 'Reported.')); return loadMembers(); }).catch(fail);
