@@ -68,6 +68,16 @@
     }).join(', ');
   }
   function textPosMissing(roles, pos) { return roles.some(function (r) { return POS_TEXT_ROLES.indexOf(r) >= 0 && !String((pos || {})[r] || '').trim(); }); }
+  // Short name for messages: the nickname, or else the first name ("Surname, First Name" or "Bro. First Surname").
+  function shortName(m) {
+    if (m.nickname && String(m.nickname).trim()) return String(m.nickname).trim();
+    var n = String(m.name || '').trim(), pre = /^(bro|sis)\.?\s+/i;
+    if (n.indexOf(',') >= 0) {
+      var given = n.split(',').slice(1).join(' ').trim().replace(pre, '').trim().split(/\s+/).filter(function (w) { return !/^[A-Za-z]\.?$/.test(w); });
+      return given.join(' ') || n.split(',')[0].trim();
+    }
+    return n.replace(pre, '').split(/\s+/)[0] || n;
+  }
   function nick(m) { return m && m.nickname ? ' <small class="nick">“' + esc(m.nickname) + '”</small>' : ''; }
   function groupName(id) { if (id === 'ALL') return 'All groups'; var g = S.groups.filter(function (x) { return x.id === id; })[0]; return g ? g.name : (S.user && S.user.groupId === id ? S.user.groupName : ''); }
   function urgTag(u) { return '<span class="tag u-' + esc((u || 'Medium').toLowerCase()) + '">' + esc(u || 'Medium') + '</span>'; }
@@ -95,6 +105,7 @@
     userplus: '<circle cx="9" cy="8" r="4"></circle><path d="M2 21a7 7 0 0 1 14 0"></path><path d="M19 8v6M22 11h-6"></path>',
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="M16 17l5-5-5-5M21 12H9"></path>',
     trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"></path><path d="M10 11v6M14 11v6"></path>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path>'
   };
   function icon(name, size, color) {
@@ -483,7 +494,8 @@
     if (!s.editable) b += '<div class="banner info">' + (s.date > w.today ? 'This service has not happened yet.' : 'This week is closed. A GS can edit this week and last week only — ask an Editor or Admin to change it.') + '</div>';
     else if (!isDirty() && Object.keys(s.records || {}).length) b += '<div class="banner info">Saved. ' + (isWide() ? 'Click' : 'Tap') + ' a choice to change it.</div>';
     b += '<div class="sec-h"><span><b class="ink">' + present + '</b> present · <b class="ink">' + absent + '</b> absent · ' + (unmarked ? unmarked + ' not marked · ' : '') + members.length + ' members</span>' +
-      (s.editable && unmarked ? '<button class="btn sm plain" data-a="allPresent">Mark rest F2F</button>' : '') + '</div>';
+      '<span class="btns">' + (members.length ? '<button class="btn sm gold" data-a="copyAtt">' + icon('copy', 16) + ' Copy to clipboard</button>' : '') +
+      (s.editable && unmarked ? '<button class="btn sm plain" data-a="allPresent">Mark rest F2F</button>' : '') + '</span></div>';
     if (!members.length) b += '<div class="card empty">No members in this group yet.</div>';
     else if (isWide()) b += attendTable(members, s);
     else b += '<div class="mlist">' + members.map(function (m, i) {
@@ -815,8 +827,8 @@
       .map(function (p) { p.color = PIE_COLORS[p.label]; return p; });
     b += '<div class="dash2">';
     b += '<section class="card pad pie-p"><h2 class="h2">' + (h.scope === 'ALL' ? 'Membership summary' : esc(h.scopeName) + ' membership') + '</h2><div class="pie-wrap">' + pieSvg(parts) +
-      '<div class="pie-legend">' + parts.map(function (p) { return '<div class="lrow"><span><i style="background:' + p.color + '"></i>' + p.label + '</span><b>' + p.n + '</b></div>'; }).join('') +
-      '<div class="lrow tot"><span>Total registered</span><b>' + c.registered + '</b></div><div class="lrow"><span>Newly baptized <small>(within 1 year)</small></span><b>' + c.newlyBaptised + '</b></div></div></div></section>';
+      '<div class="pie-legend">' + parts.map(function (p) { return '<button class="lrow click" data-a="roster" data-t="status" data-k="' + p.label + '"><span><i style="background:' + p.color + '"></i>' + p.label + '</span><b>' + p.n + '</b></button>'; }).join('') +
+      '<button class="lrow click tot" data-a="roster" data-t="status" data-k="registered"><span>Total registered</span><b>' + c.registered + '</b></button><button class="lrow click" data-a="roster" data-t="status" data-k="newly"><span>Newly baptized <small>(within 1 year)</small></span><b>' + c.newlyBaptised + '</b></button></div></div></section>';
     b += '<section class="card pad com-p"><h2 class="h2">Committee membership</h2><div class="cgrid2">' + ROLES.map(function (r) {
       return '<button class="lrow click" data-a="roster" data-t="committee" data-k="' + esc(r) + '"><span>' + esc(r === 'GS' ? 'Group Servants' : r === 'Officer' ? 'Officers' : r === 'Youth Officer' ? 'Youth Officers' : r) + '</span><b>' + (h.committees[r] || 0) + '</b></button>';
     }).join('') + '</div></section>';
@@ -896,7 +908,7 @@
   function regUsed(r) { return !!(r.fullName.trim() || r.nickname.trim() || r.group || r.sector.length || r.roles.length || r.birthdate || r.baptismDate || r.transferFrom || r.transferDate); }
   function regMissing(r) {
     var m = [];
-    if (!r.fullName.trim()) m.push('fullName');
+    if (!r.fullName.trim() || !nameOk(r.fullName)) m.push('fullName');
     if (!r.group) m.push('group');
     if (!r.sector.length) m.push('sector');
     if (!r.roles.length || textPosMissing(r.roles, r.positions)) m.push('roles');
@@ -905,7 +917,8 @@
     if (r.group === REG_TRANSFER) { if (!r.transferFrom.trim()) m.push('transferFrom'); if (!r.transferDate) m.push('transferDate'); }
     return m;
   }
-  var REG_LABELS = { fullName: 'Name', group: 'Group', sector: 'Sector', roles: 'Church duties (and Officer / Youth Officer position)', birthdate: 'Birthdate', baptismDate: 'Date of baptism', transferFrom: 'Transferred from', transferDate: 'Date transferred' };
+  var REG_LABELS = { fullName: 'Name (Surname, First Name)', group: 'Group', sector: 'Sector', roles: 'Church duties (and Officer / Youth Officer position)', birthdate: 'Birthdate', baptismDate: 'Date of baptism', transferFrom: 'Transferred from', transferDate: 'Date transferred' };
+  function nameOk(n) { var p = String(n).split(','); return p.length >= 2 && p[0].trim() && p.slice(1).join(',').trim(); }
   function regGroupOpts(sel) {
     return '<option value=""' + (sel ? '' : ' selected') + ' disabled>Choose…</option>' + S.groups.map(function (g) { return '<option value="' + esc(g.id) + '"' + (g.id === sel ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') +
       '<option value="' + REG_NEW + '"' + (sel === REG_NEW ? ' selected' : '') + '>Newly Baptized</option><option value="' + REG_TRANSFER + '"' + (sel === REG_TRANSFER ? ' selected' : '') + '>Transferee</option>';
@@ -919,14 +932,14 @@
     }).join('') + '</div>';
     if (R.tab === 'single') { o.body = b + regSingle(); return o; }
     var used = R.rows.filter(regUsed).length;
-    b += '<p class="note">Fill in <b>every field</b> of each row. Choose <b>None</b> for Sector or Church duties when it does not apply. Choose <b>Newly Baptized</b> or <b>Transferee</b> in Group for members not yet in a group. Tagging <b>GS</b> creates a GS user account (an Editor sets the username, then an Admin approves). Blank rows are skipped.</p>';
-    b += '<section class="card tablewrap enc"><table class="tbl enc-t reg-t"><thead><tr><th class="n">#</th><th>Name</th><th>Group</th><th>Sector</th><th>Church duties</th><th>Birthdate</th><th>Date of baptism</th><th>If transferred: from Local · date</th></tr></thead><tbody>';
+    b += '<p class="note">Write names as <b>Surname, First Name</b> (for example <i>Dela Cruz, Juan</i>). Fill in <b>every field</b> of each row. Choose <b>None</b> for Sector or Church duties when it does not apply. Choose <b>Newly Baptized</b> or <b>Transferee</b> in Group for members not yet in a group. Tagging <b>GS</b> creates a GS user account (an Editor sets the username, then an Admin approves). Blank rows are skipped.</p>';
+    b += '<section class="card tablewrap enc"><table class="tbl enc-t reg-t"><thead><tr><th class="n">#</th><th>Name <small>(Surname, First Name)</small></th><th>Group</th><th>Sector</th><th>Church duties</th><th>Birthdate</th><th>Date of baptism</th><th>If transferred: from Local · date</th></tr></thead><tbody>';
     b += R.rows.map(function (r, i) {
       var miss = R.tried && regUsed(r) ? regMissing(r) : [], err = R.errors[i];
       var cls = function (f) { return miss.indexOf(f) >= 0 ? ' miss' : ''; };
       var tr = r.group === REG_TRANSFER;
       return '<tr class="' + (err || miss.length ? 'errrow' : '') + '"><td class="n">' + (i + 1) + '</td>' +
-        '<td><input class="cellin' + cls('fullName') + '" aria-label="Name, row ' + (i + 1) + '" data-reg="fullName" data-i="' + i + '" value="' + esc(r.fullName) + '" placeholder="Bro./Sis. Full name">' +
+        '<td><input class="cellin' + cls('fullName') + '" aria-label="Name, row ' + (i + 1) + '" data-reg="fullName" data-i="' + i + '" value="' + esc(r.fullName) + '" placeholder="Surname, First Name">' +
           '<input class="cellin nickin" aria-label="Nickname, row ' + (i + 1) + '" data-reg="nickname" data-i="' + i + '" value="' + esc(r.nickname) + '" placeholder="Nickname (optional)">' + (err ? '<div class="errtxt">' + esc(err) + '</div>' : '') + '</td>' +
         '<td><select class="cellin' + cls('group') + '" aria-label="Group, row ' + (i + 1) + '" data-reg="group" data-i="' + i + '">' + regGroupOpts(r.group) + '</select></td>' +
         '<td><button class="cellbtn' + cls('sector') + '" data-a="regPick" data-f="sector" data-i="' + i + '">' + esc(pickLabel(r.sector)) + ' <span>▾</span></button></td>' +
@@ -946,7 +959,7 @@
     var R = S.reg, d = R.one, miss = R.oneTried ? regMissing(d) : [], tr = d.group === REG_TRANSFER;
     var cls = function (f) { return miss.indexOf(f) >= 0 ? ' miss' : ''; };
     return '<section class="card pad"><form data-f="regOne" class="form" novalidate>' +
-      '<div class="row2"><div class="field"><label for="r1n">Name</label><input id="r1n" class="input' + cls('fullName') + '" data-reg1="fullName" value="' + esc(d.fullName) + '" placeholder="Bro./Sis. Full name"></div>' +
+      '<div class="row2"><div class="field"><label for="r1n">Name <small class="muted">(Surname, First Name)</small></label><input id="r1n" class="input' + cls('fullName') + '" data-reg1="fullName" value="' + esc(d.fullName) + '" placeholder="Surname, First Name"></div>' +
       '<div class="field"><label for="r1k">Nickname <small class="muted">(optional)</small></label><input id="r1k" class="input" data-reg1="nickname" value="' + esc(d.nickname) + '"></div></div>' +
       '<div class="field"><label for="r1g">Group</label><select id="r1g" class="select' + cls('group') + '" data-reg1="group">' + regGroupOpts(d.group) + '</select></div>' +
       (tr ? '<div class="row2"><div class="field"><label for="r1tf">Transferred from (Local)</label><input id="r1tf" class="input' + cls('transferFrom') + '" data-reg1="transferFrom" value="' + esc(d.transferFrom) + '"></div>' +
@@ -972,16 +985,30 @@
   // Dashboard name lists for a committee or sector (one pop-up level)
   var POS_RANK = { Coordinator: 0, 'Asst. Coordinator': 1, Member: 3 };
   function rosterSheet(sh) {
-    var h = S.home, list = (sh.t === 'committee' ? h.rosters.committee[sh.k] : h.rosters.sector[sh.k]) || [];
+    var h = S.home, list = (sh.t === 'committee' ? h.rosters.committee[sh.k] : sh.t === 'status' ? (h.rosters.status[sh.k] || []).map(function (id) { var p = h.rosters.people[id] || {}; return { id: id, name: p.name || '', nickname: p.nickname, group: p.group, position: '' }; }) : h.rosters.sector[sh.k]) || [];
     list = list.slice().sort(function (a, b) {
       var ra = POS_RANK[a.position] != null ? POS_RANK[a.position] : (a.position ? 2 : 4), rb = POS_RANK[b.position] != null ? POS_RANK[b.position] : (b.position ? 2 : 4);
       return ra - rb || (a.name.replace(/^(Bro|Sis)\.\s*/, '') < b.name.replace(/^(Bro|Sis)\.\s*/, '') ? -1 : 1);
     });
-    var title = sh.t === 'committee' ? (sh.k === 'GS' ? 'Group Servants' : sh.k === 'Officer' ? 'Officers' : sh.k === 'Youth Officer' ? 'Youth Officers' : sh.k) : (SECTORS.filter(function (s) { return s[0] === sh.k; })[0] || [sh.k, sh.k])[1];
+    var title = sh.t === 'status' ? (sh.k === 'registered' ? 'Total registered' : sh.k === 'newly' ? 'Newly baptized (within 1 year)' : sh.k) : sh.t === 'committee' ? (sh.k === 'GS' ? 'Group Servants' : sh.k === 'Officer' ? 'Officers' : sh.k === 'Youth Officer' ? 'Youth Officers' : sh.k) : (SECTORS.filter(function (s) { return s[0] === sh.k; })[0] || [sh.k, sh.k])[1];
     return '<h3>' + esc(title) + ' · ' + list.length + '</h3><div class="note">' + esc(h.scopeName) + '</div><div class="list">' + (list.length ? list.map(function (m) {
-      return '<div class="item"><div class="av">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + nick(m) + '</b>' + (m.group && h.scope === 'ALL' ? '<span class="sub">' + esc(m.group) + '</span>' : '') + '</div>' +
-        (m.position ? '<span class="tag ' + (m.position === 'Coordinator' ? 'x' : m.position === 'Member' ? 'n' : 'b') + '">' + esc(m.position) + '</span>' : '') + '</div>';
+      return '<button class="item btnrow" data-a="personCard" data-id="' + esc(m.id || '') + '"><div class="av">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + nick(m) + '</b><span class="sub">' + esc(m.group || 'No group yet') + '</span></div>' +
+        (m.position ? '<span class="tag ' + (m.position === 'Coordinator' ? 'x' : m.position === 'Member' ? 'n' : 'b') + '">' + esc(m.position) + '</span>' : '') + '<span class="muted">›</span></button>';
     }).join('') : '<div class="empty">No one yet.</div>') + '</div><div class="pair"><button class="btn plain" data-a="closeSheet">Close</button></div>';
+  }
+  // Second pop-up: one member's details
+  function personSheet(sh) {
+    var p = (S.home && S.home.rosters.people[sh.id]) || {};
+    var row = function (k, v) { return v ? '<div class="lrow"><span>' + esc(k) + '</span><b class="pv">' + v + '</b></div>' : ''; };
+    var duties = (p.roles || []).map(function (r) { var q = (p.positions || {})[r]; if (POS_LEVEL_ROLES.indexOf(r) >= 0) q = q || 'Member'; return esc(r) + (q ? ' <small>(' + esc(q) + ')</small>' : ''); }).join('<br>');
+    var yr = function (d) { return d ? esc(fmtDate(d, false)) + ', ' + esc(String(d).slice(0, 4)) : ''; };
+    return '<div style="display:flex;align-items:center;gap:12px"><div class="av big">' + esc(initials(p.name || '')) + '</div><div><h3 style="margin:0">' + esc(p.name || '') + nick(p) + '</h3><div class="note">' + esc(p.group || '') + '</div></div></div>' +
+      '<div class="pcard">' + row('Status', statusTag(p.status || 'Active') + (p.standing === 'Missing' ? ' <span class="tag a">Missing</span>' : '')) +
+      (p.standing === 'Missing' ? row('Missing since', yr(p.standingDate) + (p.standingNote ? '<br><small>' + esc(p.standingNote) + '</small>' : '')) : '') +
+      row('Sector', esc((p.sector || []).join(', ') || 'None')) + row('Church duties', duties || 'None') +
+      (p.birthdate !== undefined ? row('Birthdate', yr(p.birthdate) || '—') : '') + row('Date of baptism', yr(p.baptismDate) || '—') +
+      (p.transferFrom ? row('Transferee', 'From ' + esc(p.transferFrom) + (p.transferDate ? ' · ' + yr(p.transferDate) : '')) : '') + '</div>' +
+      '<div class="pair"><button class="btn plain" data-a="closeSheet">Back</button>' + (isMgr() ? '<button class="btn" data-a="openInMembers" data-id="' + esc(sh.id) + '">Open in Members</button>' : '') + '</div>';
   }
   function togglePick(list, v) {
     if (v === 'None') return list.indexOf('None') >= 0 ? [] : ['None'];
@@ -1019,6 +1046,8 @@
 
   var A2 = {
     monCat: function (el) { S.under = null; S.sheet = { kind: 'monList', k: el.dataset.k }; render(); },
+    personCard: function (el) { if (!el.dataset.id) return; S.under = S.sheet; S.sheet = { kind: 'person', id: el.dataset.id }; render(); },
+    openInMembers: function (el) { var id = el.dataset.id, p = S.home.rosters.people[id] || {}; S.memTab = 'all'; S.groupId = (S.groups.filter(function (g) { return g.name === p.group; })[0] || {}).id || 'ALL'; go('members'); },
     roster: function (el) { S.sheet2 = null; S.sheet = { kind: 'roster', t: el.dataset.t, k: el.dataset.k }; render(); },
     alertCat: function (el) { S.sheet2 = null; S.sheet = { kind: 'alert', cat: el.dataset.k, level: 1 }; render(); },
     alertGroup: function (el) { S.sheet2 = { kind: 'alert', cat: S.sheet.cat, groupId: el.dataset.g, level: 2 }; render(); },
@@ -1090,7 +1119,7 @@
     } else if (sh.kind === 'member') {
       var dm = sh.draft;
       inner = '<h3>' + (dm.id ? 'Edit member' : 'Add member') + '</h3><form data-f="member" class="form">' +
-        '<div class="row2"><div class="field"><label for="mn">Name</label><input id="mn" name="fullName" class="input" required value="' + esc(dm.fullName) + '" data-autofocus></div>' +
+        '<div class="row2"><div class="field"><label for="mn">Name <small class="muted">(Surname, First Name)</small></label><input id="mn" name="fullName" class="input" required value="' + esc(dm.fullName) + '" placeholder="Dela Cruz, Juan" data-autofocus></div>' +
         '<div class="field"><label for="mnk">Nickname <small class="muted">(optional)</small></label><input id="mnk" name="nickname" class="input" value="' + esc(dm.nickname) + '"></div></div>' +
         '<div class="row2"><div class="field"><label for="mg">Group</label><select id="mg" name="groupId" class="select"><option value=""' + (dm.groupId ? '' : ' selected') + '>No group yet</option>' + groupOpts(dm.groupId) + '</select></div>' +
         '<div class="field"><label for="ms">Status</label><select id="ms" name="status" class="select">' + MSTATUS.map(function (x) { return '<option' + (x === dm.status ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div></div>' +
@@ -1106,6 +1135,8 @@
         btnPair('Save') + '</form>';
     } else if (sh.kind === 'alert') {
       inner = alertSheet(sh);
+    } else if (sh.kind === 'person') {
+      inner = personSheet(sh);
     } else if (sh.kind === 'roster') {
       inner = rosterSheet(sh);
     } else if (sh.kind === 'regPick') {
@@ -1291,6 +1322,20 @@
       render();
       if (el.dataset.dt === 'Local') { var inp = $app.querySelector('[data-i="rowLocal"][data-m="' + id + '"]'); if (inp) inp.focus(); }
     },
+    copyAtt: function () {
+      var s = curSvc(), w = S.wv, members = w.members, all = S.groupId === 'ALL', att = 0, fu = 0, lines = [];
+      lines.push((all ? 'All groups' : groupName(S.groupId)) + ' · ' + s.label + (s.type === 'CMB' || s.label.indexOf('(') >= 0 ? '' : ' (' + s.short + ')') + ' · ' + fmtDate(s.date) + ', ' + s.date.slice(0, 4));
+      lines.push('');
+      var n = 0;
+      members.forEach(function (m, i) {
+        if (all && (i === 0 || members[i - 1].groupId !== m.groupId)) { if (i) lines.push(''); lines.push(m.groupName); n = 0; }
+        var r = S.draft[m.id], ok = r && r.status === 'P';
+        if (ok) att++; else fu++;
+        lines.push((++n) + '. ' + shortName(m) + ' — ' + (ok ? 'Attended' : 'For Follow up'));
+      });
+      lines.push(''); lines.push('Attended: ' + att + ' · For Follow up: ' + fu + ' · Total: ' + members.length);
+      copyText(lines.join('\n')).then(function () { toast('Copied to clipboard. Paste it in your chat or message.'); }, function () { toast('Could not copy. Please try again.', true); });
+    },
     allPresent: function () { S.wv.members.forEach(function (m) { if (!S.draft[m.id]) S.draft[m.id] = { status: 'P', detail: 'F2F', local: '' }; }); render(); },
     undo: function () { resetDraft(); render(); },
     saveAtt: function () {
@@ -1441,7 +1486,12 @@
   // Keep typed text in sheet forms when the sheet re-renders (e.g. after toggling a chip).
   var REMOVE_REASONS = [['Deceased', 'Passed away'], ['Transferred to', 'Moved to another Local'], ['Excommunicated', 'Expelled from the church'], ['Archived', 'Keep on record only'], ['Other reason', 'State the reason']];
   function suggestUser(name) {
-    var p = String(name || '').replace(/^(bro|sis)\.?\s+/i, '').toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).filter(Boolean);
+    var nm = String(name || '').replace(/^(bro|sis)\.?\s+/i, '');
+    if (nm.indexOf(',') >= 0) {
+      var sur = nm.split(',')[0].toLowerCase().replace(/[^a-z]/g, ''), first = (nm.split(',').slice(1).join(' ').replace(/^\s*(bro|sis)\.?\s+/i, '').toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/)[0] || '');
+      return (first && sur ? first + '.' + sur : first || sur).slice(0, 30);
+    }
+    var p = nm.toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).filter(Boolean);
     return (p.length > 1 ? p[0] + '.' + p[p.length - 1] : (p[0] || '')).slice(0, 30);
   }
   // Second-level pop-up to complete a GS user account; returns to the form underneath.
@@ -1449,6 +1499,13 @@
     S.under = S.sheet;
     S.sheet = { kind: 'gsUser', save: o.save, draft: o.acc ? { fullName: o.fullName, username: o.acc.username, pin: o.acc.pin, groupId: o.acc.groupId } : { fullName: o.fullName, username: suggestUser(o.fullName), pin: '123456', groupId: o.groupId || '' } };
     render();
+  }
+  function copyText(t) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+    return new Promise(function (res, rej) {
+      var ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'absolute'; ta.style.left = '-9999px';
+      document.body.appendChild(ta); ta.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} document.body.removeChild(ta); ok ? res() : rej();
+    });
   }
   function loadDirectory() { if (S.directory) return; api('directory', {}, true).then(function (d) { S.directory = d; if (S.sheet) { keepForm(); render(); } }).catch(function () {}); }
   function userSelect(name, sel, allLabel, label) {
@@ -1582,6 +1639,10 @@
     } else if (c === 'monScope') { S.monScope = el.value; runLoader('monitor'); }
     else if (c === 'dashScope') { S.dashScope = el.value; LS.set('dashScope', S.dashScope); runLoader('dash'); }
   });
+  function regCount() {
+    var n = S.reg.rows.filter(regUsed).length, b = $app.querySelector('[data-a=regSave]');
+    if (b) { b.disabled = !n; b.textContent = 'Save all ' + n; }
+  }
   function setPos(el) {
     var t = el.dataset.pt, o = t === 'member' ? S.sheet.draft.positions : t === 'reg1' ? S.reg.one.positions : S.sheet.pos;
     if (o) o[el.dataset.pos] = el.value;
@@ -1595,7 +1656,7 @@
   $app.addEventListener('input', function (e) {
     var el = e.target, i = el.dataset.i;
     if (el.dataset.enc) { encInput(el); return; }
-    if (el.dataset.reg) { S.reg.rows[+el.dataset.i][el.dataset.reg] = el.value; return; }
+    if (el.dataset.reg) { S.reg.rows[+el.dataset.i][el.dataset.reg] = el.value; regCount(); return; }
     if (el.dataset.reg1) { S.reg.one[el.dataset.reg1] = el.value; return; }
     if (el.dataset.pos) { setPos(el); return; }
     if (i === 'rowLocal') { var r = S.draft[el.dataset.m]; if (r) r.local = el.value; return; }
