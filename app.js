@@ -245,7 +245,7 @@
 
   // ───────────── Encoding table state ─────────────
   function encRow(m) {
-    var r = { id: m ? m.id : '', fullName: m ? m.name : '', nickname: m ? (m.nickname || '') : '', positions: m ? Object.assign({}, m.positions || {}) : {}, groupId: m ? m.groupId : S.groupId, status: m ? m.status : 'Active',
+    var r = { id: m ? m.id : '', hasUser: m ? !!m.hasUser : false, gsAccount: null, fullName: m ? m.name : '', nickname: m ? (m.nickname || '') : '', positions: m ? Object.assign({}, m.positions || {}) : {}, groupId: m ? m.groupId : S.groupId, status: m ? m.status : 'Active',
       sector: m ? m.sector.slice() : [], roles: m ? m.roles.slice() : [], birthdate: m ? (m.birthdate || '') : '', baptismDate: m ? (m.baptismDate || '') : '',
       pending: m ? m.pending : null, effSector: m ? m.effSector : [] };
     r.orig = JSON.stringify(encKey(r));
@@ -305,6 +305,7 @@
   }
   function groupPicker(dataC, value, withAll, cls) {
     if (!isMgr() || !S.groups.length) return '';
+    withAll = withAll !== false;   // Editors and Admins always get "All groups"
     return '<label class="sr" for="gp-' + dataC + '">Group</label><select id="gp-' + dataC + '" class="' + (cls || 'grp-select') + '" data-c="' + dataC + '">' +
       (withAll ? '<option value="ALL"' + (value === 'ALL' ? ' selected' : '') + '>All groups</option>' : '') +
       S.groups.map(function (g) { return '<option value="' + esc(g.id) + '"' + (g.id === value ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select>';
@@ -484,22 +485,27 @@
       (s.editable && unmarked ? '<button class="btn sm plain" data-a="allPresent">Mark rest F2F</button>' : '') + '</div>';
     if (!members.length) b += '<div class="card empty">No members in this group yet.</div>';
     else if (isWide()) b += attendTable(members, s);
-    else b += '<div class="mlist">' + members.map(function (m) {
-      var t = recTag(S.draft[m.id]);
-      return '<button class="mrow ' + t.cls + '" data-a="openMember" data-m="' + esc(m.id) + '"' + (s.editable ? '' : ' disabled') + '><div class="av sm">' + esc(initials(m.name)) + '</div><span class="nm">' + esc(m.name) + (m.status === 'Inactive' ? ' <small class="muted">· Inactive</small>' : '') + '</span><span class="tag ' + t.cls + '">' + esc(t.text) + '</span></button>';
+    else b += '<div class="mlist">' + members.map(function (m, i) {
+      var gh = S.groupId === 'ALL' && (i === 0 || members[i - 1].groupId !== m.groupId) ? '<div class="ghead">' + esc(m.groupName) + '</div>' : '';
+      return gh + mrowHtml(m, s);
     }).join('') + '</div>';
     o.body = b;
     if (s.editable && members.length && isDirty()) o.bar = '<div class="savebar"><div class="in"><button class="btn plain" data-a="undo">Undo</button><button class="btn" data-a="saveAtt">Save attendance</button></div></div>';
     return o;
   }
+  function mrowHtml(m, s) {
+      var t = recTag(S.draft[m.id]);
+      return '<button class="mrow ' + t.cls + '" data-a="openMember" data-m="' + esc(m.id) + '"' + (s.editable ? '' : ' disabled') + '><div class="av sm">' + esc(initials(m.name)) + '</div><span class="nm">' + esc(m.name) + (m.status === 'Inactive' ? ' <small class="muted">· Inactive</small>' : '') + '</span><span class="tag ' + t.cls + '">' + esc(t.text) + '</span></button>';
+  }
   function attendTable(members, s) {
     var P = [['F2F', 'F2F'], ['Zoom', 'Zoom'], ['Local', 'Other Local']], A = [['Sick', 'Sick'], ['Work', 'Work'], ['Out of Town', 'Out of Town'], ['Absent', 'Absent']];
     var dis = s.editable ? '' : ' disabled';
-    return '<section class="card tablewrap"><table class="tbl att"><thead><tr><th>Member</th><th class="pc">Present</th><th class="ac">Absent</th><th>Local / note</th></tr></thead><tbody>' + members.map(function (m) {
+    return '<section class="card tablewrap"><table class="tbl att"><thead><tr><th>Member</th><th class="pc">Present</th><th class="ac">Absent</th><th>Local / note</th></tr></thead><tbody>' + members.map(function (m, i) {
+      var gh = S.groupId === 'ALL' && (i === 0 || members[i - 1].groupId !== m.groupId) ? '<tr class="ghead"><td colspan="4">' + esc(m.groupName) + '</td></tr>' : '';
       var r = S.draft[m.id] || {};
       var btn = function (st, o) { var on = r.status === st && r.detail === o[0]; return '<button class="opt-s ' + (st === 'P' ? 'p' : 'a') + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="quickMark" data-m="' + esc(m.id) + '" data-st="' + st + '" data-dt="' + esc(o[0]) + '"' + dis + '>' + esc(o[1]) + '</button>'; };
       var note = r.status === 'P' && r.detail === 'Local' ? '<input class="input sm" aria-label="Which Local for ' + esc(m.name) + '" data-i="rowLocal" data-m="' + esc(m.id) + '" value="' + esc(r.local || '') + '" placeholder="What Local?"' + dis + '>' : (!r.status ? '<span class="muted">Not marked</span>' : '');
-      return '<tr><td><b>' + esc(m.name) + '</b>' + (m.status === 'Inactive' ? ' <small class="muted">· Inactive</small>' : '') + '</td><td><div class="optrow">' + P.map(function (o) { return btn('P', o); }).join('') + '</div></td><td><div class="optrow">' + A.map(function (o) { return btn('A', o); }).join('') + '</div></td><td>' + note + '</td></tr>';
+      return gh + '<tr><td><b>' + esc(m.name) + '</b>' + (m.status === 'Inactive' ? ' <small class="muted">· Inactive</small>' : '') + '</td><td><div class="optrow">' + P.map(function (o) { return btn('P', o); }).join('') + '</div></td><td><div class="optrow">' + A.map(function (o) { return btn('A', o); }).join('') + '</div></td><td>' + note + '</td></tr>';
     }).join('') + '</tbody></table></section>';
   }
 
@@ -521,7 +527,7 @@
     if (isWide()) { o.body = tabs + encTable(); o.mainClass = 'mainwide'; return o; }
     o.body = tabs + '<p class="note">Tap a member to edit, place in a group, mark missing or archive.</p><div class="card list">' + (S.members.length ? S.members.map(function (m) {
       return '<button class="item btnrow" data-a="memAct" data-id="' + esc(m.id) + '"><div class="av">' + esc(initials(m.name)) + '</div><div class="grow"><b>' + esc(m.name) + nick(m) + '</b><span class="sub">' +
-        esc([m.effSector.join(', '), m.roles.join(', ')].filter(Boolean).join(' · ') || '—') + '</span>' + (m.pending ? '<span class="sub pend">' + esc(m.pending.summary) + ' · waiting ' + esc(m.pending.stage) + '</span>' : '') + '</div>' +
+        esc([S.groupId === 'ALL' ? groupName(m.groupId) || 'No group yet' : '', m.effSector.join(', '), m.roles.join(', ')].filter(Boolean).join(' · ') || '—') + '</span>' + (m.pending ? '<span class="sub pend">' + esc(m.pending.summary) + ' · waiting ' + esc(m.pending.stage) + '</span>' : '') + '</div>' +
         '<span class="tag ' + (m.status === 'Active' ? 'b' : m.status === 'Inactive' ? 'a' : 'x') + '">' + esc(m.status) + '</span></button>';
     }).join('') : '<div class="empty">No members in this group yet.</div>') + '</div>';
     return o;
@@ -1072,6 +1078,8 @@
         '<div class="field"><label for="ms">Status</label><select id="ms" name="status" class="select">' + MSTATUS.map(function (x) { return '<option' + (x === dm.status ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div></div>' +
         '<span class="lbl">SECTOR</span>' + chkList(SECTORS, dm.sector, 'mSector') +
         '<span class="lbl">MEMBER STATUS (choose all that apply)</span><div class="pills">' + ROLES.map(function (r) { var on = dm.roles.indexOf(r) >= 0; return '<button type="button" class="pill' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-a="mRole" data-v="' + esc(r) + '">' + esc(r) + '</button>'; }).join('') + '</div>' + posFields(dm.roles, dm.positions, 'member') +
+        (dm.roles.indexOf('GS') >= 0 && !dm.hasUser ? (dm.gsAccount ? '<div class="banner info">GS user account: <b>@' + esc(dm.gsAccount.username) + '</b> · ' + esc(groupName(dm.gsAccount.groupId)) + ' · saved with the member <button type="button" class="link" data-a="gsEdit">Edit</button></div>'
+          : '<div class="banner">No GS user details yet — it will wait in To do for a username. <button type="button" class="link" data-a="gsEdit">Set now</button></div>') : '') +
         '<div class="row2"><div class="field"><label for="mb">Birthdate ' + icon('lock', 12) + '</label><input id="mb" name="birthdate" type="date" class="input" value="' + esc(dm.birthdate) + '" max="' + todayStr() + '"></div>' +
         '<div class="field"><label for="mbp">Date of baptism</label><input id="mbp" name="baptismDate" type="date" class="input" value="' + esc(dm.baptismDate) + '" max="' + todayStr() + '"></div></div>' +
         '<div class="row2"><div class="field"><label for="mtf">Transferred from (Local)</label><input id="mtf" name="transferFrom" class="input" value="' + esc(dm.transferFrom) + '" placeholder="Leave blank if not a transferee"></div>' +
@@ -1089,7 +1097,7 @@
       var info = [mm.groupId ? groupName(mm.groupId) : 'No group yet', mm.status, mm.baptismDate ? 'Baptized ' + mm.baptismDate : '', mm.transferFrom ? 'From ' + mm.transferFrom : ''].filter(Boolean).join(' · ');
       var acts = '';
       if (pd && pd.type === 'member_standing' && pd.stage === 'Editor' && !isAdmin()) {
-        acts += '<div class="banner">' + esc(pd.by) + ' reported this member as missing.</div><button class="btn" data-a="approve" data-id="' + esc(pd.id) + '">Confirm missing</button><button class="btn danger" data-a="reject" data-id="' + esc(pd.id) + '">Reject…</button>';
+        acts += '<div class="banner">' + esc(pd.by) + ' reported this member as missing.</div><button class="btn" data-a="approve" data-id="' + esc(pd.id) + '">Confirm & send to Admin</button><button class="btn danger" data-a="reject" data-id="' + esc(pd.id) + '">Reject…</button>';
       } else if (pd) {
         acts += '<div class="banner">' + esc(pd.summary) + ' · waiting ' + esc(pd.stage) + '</div>';
       } else if (st === 'Archived') {
@@ -1097,7 +1105,7 @@
           '<button class="btn" data-a="setStanding" data-id="' + esc(sh.id) + '" data-v="">' + (isAdmin() ? 'Restore member' : 'Ask Admin to restore') + '</button>';
       } else {
         acts += '<button class="btn" data-a="editMember" data-id="' + esc(sh.id) + '">' + (mm.groupId ? 'Edit member' : 'Edit / place in a group') + '</button>';
-        if (st === 'Missing') acts += '<div class="note">Missing since ' + esc(mm.standingDate) + (mm.standingNote ? ' · ' + esc(mm.standingNote) : '') + '</div><button class="btn plain" data-a="setStanding" data-id="' + esc(sh.id) + '" data-v="">Mark as found</button>';
+        if (st === 'Missing') acts += '<div class="note">Missing since ' + esc(mm.standingDate) + (mm.standingNote ? ' · ' + esc(mm.standingNote) : '') + '</div><button class="btn plain" data-a="setStanding" data-id="' + esc(sh.id) + '" data-v="">' + (isAdmin() ? 'Mark as found' : 'Mark as found (Admin approves)') + '</button>';
         else acts += '<button class="btn plain" data-a="standingForm" data-id="' + esc(sh.id) + '" data-v="Missing">Mark as missing…</button>';
         acts += '<button class="btn plain danger" data-a="standingForm" data-id="' + esc(sh.id) + '" data-v="Archived">Archive…</button>';
       }
@@ -1108,9 +1116,9 @@
         (arch ? '<div class="field"><label for="sr">Reason</label><select id="sr" name="reason" class="select">' + ((S.mlists && S.mlists.reasons) || ['Transferred out', 'Deceased', 'Left the church', 'Duplicate entry', 'Other']).map(function (r) { return '<option>' + esc(r) + '</option>'; }).join('') + '</select></div>' : '') +
         '<div class="field"><label for="sd">' + (arch ? 'Date' : 'Missing since') + '</label><input id="sd" name="date" type="date" class="input" value="' + todayStr() + '" max="' + todayStr() + '"></div>' +
         '<div class="field"><label for="sn">' + (arch ? 'Note (optional)' : 'Note — last seen, what was tried') + '</label><textarea id="sn" name="note" class="input" rows="3"' + (arch ? '' : ' required') + '></textarea></div>' +
-        (arch && !isAdmin() ? '<div class="banner">Archiving goes to an Admin for approval.</div>' : '') +
+        (!isAdmin() ? '<div class="banner">' + (arch ? 'Archiving' : 'Marking as missing') + ' goes to an Admin for approval before it is posted.</div>' : '') +
         (arch ? '' : '<div class="note">The member is taken off attendance lists until marked as found.</div>') +
-        btnPair(arch ? (isAdmin() ? 'Archive' : 'Send for approval') : 'Mark missing') + '</form>';
+        btnPair(isAdmin() ? (arch ? 'Archive' : 'Mark missing') : 'Send for approval') + '</form>';
     } else if (sh.kind === 'gsMissing') {
       inner = '<h3>Report missing · ' + esc(sh.name) + '</h3><form data-f="gsMissing" class="form">' +
         '<div class="field"><label for="gmn">What happened? (last seen, how you tried to reach them)</label><textarea id="gmn" name="note" class="input" rows="3" required data-autofocus></textarea></div>' +
@@ -1121,6 +1129,15 @@
       }).join('') + '</div>' + posFields(sh.pick, sh.pos, 'pick') + btnPair('Done', 'data-a="rolesDone"');
     } else if (sh.kind === 'reject') {
       inner = '<h3>Reject request</h3><form data-f="reject" class="form"><div class="field"><label for="rj">Reason (the sender will see this)</label><input id="rj" name="note" class="input" required data-autofocus></div>' + btnPair('Reject request') + '</form>';
+    } else if (sh.kind === 'gsUser') {
+      var gd = sh.draft;
+      inner = '<h3>GS user account</h3><div class="note">' + esc(gd.fullName || 'This member') + ' is tagged GS. Complete the user details, as in Manage → Users.' + (isAdmin() ? ' The account is active once you save the member.' : ' It goes to an Admin for approval when you save the member.') + '</div>' +
+        '<form data-f="gsUser" class="form"><div class="field"><label for="gu-n">Full name</label><input id="gu-n" class="input" value="' + esc(gd.fullName) + '" disabled></div>' +
+        '<div class="row2"><div class="field"><label for="gu-u">Username</label><input id="gu-u" name="username" class="input" required autocapitalize="off" value="' + esc(gd.username) + '"></div>' +
+        '<div class="field"><label for="gu-p">First PIN</label><input id="gu-p" name="pin" class="input" required inputmode="numeric" value="' + esc(gd.pin) + '"></div></div>' +
+        '<div class="row2"><div class="field"><label>Role</label><input class="input" value="GS" disabled></div><div class="field"><label for="gu-g">Group</label><select id="gu-g" name="groupId" class="select"><option value="">—</option>' + groupOpts(gd.groupId) + '</select></div></div>' +
+        '<p class="note">They will be asked to change the PIN at first sign-in. Choose <b>Later</b> to keep the GS tag and set the username from To do.</p>' +
+        '<div class="pair"><button type="button" class="btn plain" data-a="gsSkip">Later</button><button class="btn" type="submit">Done</button></div></form>';
     } else if (sh.kind === 'assign') {
       inner = '<h3>Assign concern</h3><div class="note">The person you choose will see it in their To do' + '</div><form data-f="assign" class="form">' + userSelect('assignTo', sh.draft.assignTo, '', 'Assign to') + btnPair('Assign') + '</form>';
     } else if (sh.kind === 'monList') {
@@ -1241,8 +1258,10 @@
       var members = S.wv.members, unmarked = members.filter(function (m) { return !S.draft[m.id]; });
       var noLocal = members.filter(function (m) { var r = S.draft[m.id]; return r && r.detail === 'Local' && !String(r.local || '').trim(); });
       if (noLocal.length) { toast('Please type which Local for ' + noLocal.map(function (m) { return m.name; }).join(', ') + '.', true); return; }
-      if (unmarked.length && !confirm(unmarked.length + ' member(s) are not marked. Save them as Absent (no reason)?')) return;
-      var records = members.map(function (m) { var r = S.draft[m.id] || { status: 'A', detail: 'Absent', local: '' }; return { memberId: m.id, status: r.status, detail: r.detail, local: r.local || '' }; });
+      var allG = S.groupId === 'ALL';
+      if (!allG && unmarked.length && !confirm(unmarked.length + ' member(s) are not marked. Save them as Absent (no reason)?')) return;
+      // For "All groups", only marked members are saved, so groups not yet taken are left untouched.
+      var records = members.filter(function (m) { return !allG || S.draft[m.id]; }).map(function (m) { var r = S.draft[m.id] || { status: 'A', detail: 'Absent', local: '' }; return { memberId: m.id, status: r.status, detail: r.detail, local: r.local || '' }; });
       api('saveAttendance', { groupId: S.groupId, serviceId: S.svcId, records: records }).then(function () { toast('Attendance saved.'); return loadWeek(true); }).catch(fail);
     },
     // dashboard (GS)
@@ -1266,7 +1285,7 @@
     },
     editMember: function (el) {
       var m = el.dataset.id ? findMember(el.dataset.id) : null, nw = el.dataset.new;
-      S.sheet = { kind: 'member', draft: m ? { id: m.id, fullName: m.name, nickname: m.nickname || '', positions: Object.assign({}, m.positions || {}), groupId: m.groupId, status: m.status, sector: m.sector.slice(), roles: m.roles.slice(), birthdate: m.birthdate || '', baptismDate: m.baptismDate || '', transferFrom: m.transferFrom || '', transferDate: m.transferDate || '' }
+      S.sheet = { kind: 'member', draft: m ? { id: m.id, hasUser: !!m.hasUser, gsAccount: null, fullName: m.name, nickname: m.nickname || '', positions: Object.assign({}, m.positions || {}), groupId: m.groupId, status: m.status, sector: m.sector.slice(), roles: m.roles.slice(), birthdate: m.birthdate || '', baptismDate: m.baptismDate || '', transferFrom: m.transferFrom || '', transferDate: m.transferDate || '' }
         : { id: '', fullName: '', nickname: '', positions: {}, groupId: nw ? '' : S.groupId, status: 'Active', sector: [], roles: [], birthdate: '', baptismDate: nw === 'baptized' ? todayStr() : '', transferFrom: '', transferDate: nw === 'transferred' ? todayStr() : '' } };
       render();
     },
@@ -1281,16 +1300,26 @@
     },
     gsMissing: function () { S.sheet = { kind: 'gsMissing', memberId: S.sheet.memberId, name: S.sheet.name }; render(); },
     mSector: function (el) { keepForm(); toggleIn(S.sheet.draft.sector, el.dataset.v); render(); },
-    mRole: function (el) { keepForm(); toggleIn(S.sheet.draft.roles, el.dataset.v); render(); },
+    mRole: function (el) {
+      keepForm(); var d = S.sheet.draft; toggleIn(d.roles, el.dataset.v);
+      if (el.dataset.v === 'GS') { if (d.roles.indexOf('GS') >= 0 && !d.hasUser) return openGsUser({ fullName: d.fullName, groupId: d.groupId, acc: d.gsAccount, save: function (a) { d.gsAccount = a; } }); d.gsAccount = null; }
+      render();
+    },
+    gsSkip: function () { S.sheet = null; render(); },
+    gsEdit: function () { keepForm(); var d = S.sheet.draft; openGsUser({ fullName: d.fullName, groupId: d.groupId, acc: d.gsAccount, save: function (a) { d.gsAccount = a; } }); },
     encSector: function (el) { toggleIn(S.enc.rows[+el.dataset.i].sector, el.dataset.s); render(); },
-    encRoles: function (el) { var i = +el.dataset.i; S.sheet = { kind: 'roles', i: i, pick: S.enc.rows[i].roles.slice(), pos: Object.assign({}, S.enc.rows[i].positions || {}) }; render(); },
-    rolePick: function (el) { toggleIn(S.sheet.pick, el.dataset.v); render(); },
-    rolesDone: function () { var r = S.enc.rows[S.sheet.i]; r.roles = S.sheet.pick; r.positions = keepPos(S.sheet.pick, S.sheet.pos); S.sheet = null; render(); },
+    encRoles: function (el) { var i = +el.dataset.i; S.sheet = { kind: 'roles', i: i, pick: S.enc.rows[i].roles.slice(), pos: Object.assign({}, S.enc.rows[i].positions || {}), gsAccount: S.enc.rows[i].gsAccount || null }; render(); },
+    rolePick: function (el) {
+      var sh = S.sheet, row = S.enc.rows[sh.i]; toggleIn(sh.pick, el.dataset.v);
+      if (el.dataset.v === 'GS') { if (sh.pick.indexOf('GS') >= 0 && !row.hasUser) return openGsUser({ fullName: row.fullName, groupId: row.groupId, acc: sh.gsAccount, save: function (a) { sh.gsAccount = a; } }); sh.gsAccount = null; }
+      render();
+    },
+    rolesDone: function () { var r = S.enc.rows[S.sheet.i]; r.roles = S.sheet.pick; r.gsAccount = S.sheet.gsAccount || null; r.positions = keepPos(S.sheet.pick, S.sheet.pos); S.sheet = null; render(); },
     encAdd: function () { for (var k = 0; k < 5; k++) S.enc.rows.push(encRow(null)); render(); },
     encUndo: function () { if (confirm('Undo all unsaved changes in the table?')) { S.enc = buildEnc(S.members); render(); } },
     encSave: function () {
       var idx = [], rows = [];
-      S.enc.rows.forEach(function (r, i) { if (encChanged(r)) { idx.push(i); rows.push({ id: r.id, fullName: r.fullName, nickname: r.nickname, positions: r.positions, groupId: r.groupId, status: r.status, sector: r.sector, roles: r.roles, birthdate: r.birthdate, baptismDate: r.baptismDate }); } });
+      S.enc.rows.forEach(function (r, i) { if (encChanged(r)) { idx.push(i); rows.push({ id: r.id, fullName: r.fullName, nickname: r.nickname, positions: r.positions, gsAccount: r.roles.indexOf('GS') >= 0 ? r.gsAccount : null, groupId: r.groupId, status: r.status, sector: r.sector, roles: r.roles, birthdate: r.birthdate, baptismDate: r.baptismDate }); } });
       if (!rows.length) return;
       api('saveMembers', { rows: rows }).then(function (res) {
         var msg = [];
@@ -1364,6 +1393,16 @@
     overlay2: function (el, e) { if (e.target === el) { S.sheet2 = null; render(); } }
   };
   // Keep typed text in sheet forms when the sheet re-renders (e.g. after toggling a chip).
+  function suggestUser(name) {
+    var p = String(name || '').replace(/^(bro|sis)\.?\s+/i, '').toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).filter(Boolean);
+    return (p.length > 1 ? p[0] + '.' + p[p.length - 1] : (p[0] || '')).slice(0, 30);
+  }
+  // Second-level pop-up to complete a GS user account; returns to the form underneath.
+  function openGsUser(o) {
+    S.under = S.sheet;
+    S.sheet = { kind: 'gsUser', save: o.save, draft: o.acc ? { fullName: o.fullName, username: o.acc.username, pin: o.acc.pin, groupId: o.acc.groupId } : { fullName: o.fullName, username: suggestUser(o.fullName), pin: '123456', groupId: o.groupId || '' } };
+    render();
+  }
   function loadDirectory() { if (S.directory) return; api('directory', {}, true).then(function (d) { S.directory = d; if (S.sheet) { keepForm(); render(); } }).catch(function () {}); }
   function userSelect(name, sel, allLabel, label) {
     var d = S.directory;
@@ -1398,6 +1437,13 @@
         if (S.view === 'changePin') start(); else render();
       }).catch(fail);
     },
+    gsUser: function (v) {
+      if (!/^[a-z0-9._]{3,30}$/.test(String(v.username || '').trim().toLowerCase())) { toast('Username: 3–30 letters, numbers, dots or underscores.', true); return; }
+      if (String(v.pin || '').length < 4) { toast('PIN must be at least 4 characters.', true); return; }
+      if (!v.groupId) { toast('A Group Servant needs a group.', true); return; }
+      S.sheet.save({ username: v.username.trim().toLowerCase(), pin: v.pin, groupId: v.groupId });
+      S.sheet = null; toast('GS account details added. They are saved with the member.'); render();
+    },
     standing: function (v) {
       var sh = S.sheet;
       api('setStanding', { memberId: sh.id, standing: sh.standing, reason: v.reason, date: v.date, note: v.note })
@@ -1408,7 +1454,7 @@
     },
     member: function (v) {
       var d = S.sheet.draft;
-      api('saveMember', { id: d.id, fullName: v.fullName, nickname: v.nickname, positions: keepPos(d.roles, d.positions), groupId: v.groupId, status: v.status, sector: d.sector, roles: d.roles, birthdate: v.birthdate, baptismDate: v.baptismDate, transferFrom: v.transferFrom, transferDate: v.transferDate })
+      api('saveMember', { id: d.id, gsAccount: d.roles.indexOf('GS') >= 0 ? d.gsAccount : null, fullName: v.fullName, nickname: v.nickname, positions: keepPos(d.roles, d.positions), groupId: v.groupId, status: v.status, sector: d.sector, roles: d.roles, birthdate: v.birthdate, baptismDate: v.baptismDate, transferFrom: v.transferFrom, transferDate: v.transferDate })
         .then(function (r) { S.sheet = null; toast(sentMsg(r, 'Member saved.')); return loadMembers(); }).catch(fail);
     },
     reject: function (v) { api('decideRequest', { id: S.sheet.id, decision: 'reject', note: v.note }).then(function () { S.sheet = null; toast('Request rejected.'); return S.view === 'members' ? loadMembers() : loadTodo(); }).catch(fail); },

@@ -385,6 +385,22 @@ button.click:hover{background:#F4F7FC}
 .gcell{flex-wrap:wrap}.gcell .grow{min-width:0;flex:1 1 140px}.gbtns{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex:1 1 100%}
 .sub.fu{color:#B42318}
 .fu-flag{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;background:#FDECEC;color:#B42318;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:700;margin:2px 0}
+
+/* Pastel "tablet" panels on every window */
+:root{--pb1:#EEF4FF;--pd1:#C9DAFB;--pb2:#ECF8F1;--pd2:#BFE5CF;--pb3:#FFF4EA;--pd3:#F4D3B3;--pb4:#F4EFFD;--pd4:#D9CCF4;--pb5:#FFFAE6;--pd5:#EEDFA4;--pb6:#FDEFF3;--pd6:#F1C9D5}
+main .card{border:1.5px solid var(--pd1);background:var(--pb1);border-radius:18px;box-shadow:0 2px 0 rgba(20,32,46,.04)}
+main .card:nth-child(6n+2){border-color:var(--pd2);background:var(--pb2)}
+main .card:nth-child(6n+3){border-color:var(--pd3);background:var(--pb3)}
+main .card:nth-child(6n+4){border-color:var(--pd4);background:var(--pb4)}
+main .card:nth-child(6n+5){border-color:var(--pd5);background:var(--pb5)}
+main .card:nth-child(6n+6){border-color:var(--pd6);background:var(--pb6)}
+main .card.tablewrap{background:#fff}
+main .card.empty{background:#F7F9FC;border-style:dashed;border-color:var(--line-2)}
+main .card .list .item,main .card>.item{border-bottom-color:rgba(20,32,46,.07)}
+main .card .celeb{background:rgba(255,255,255,.7)}
+main .card .titem{background:transparent}main .card .titem.on{background:rgba(255,255,255,.75)}
+.ghead{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--blue-dk);padding:12px 4px 4px}
+tr.ghead td{background:var(--blue-xl);padding:8px 12px}
 </style>
 </head>
 <body>
